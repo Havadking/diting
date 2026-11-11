@@ -322,7 +322,7 @@ React 18 + htm，单文件 `web/app.js`（约 1060 行），所有状态在一�
 
 ### 9.4 视觉规范（两个正交维度）
 
-- **用户色**（`config.json` 的 `color` 或 `groups` 映射，8 个中国传统色见 `PALETTE`）：网页版是卡片左侧 4px 色条 + 用户名；旧 tkinter 版染整行文字（Treeview tag 只能整行设，是控件限制不是 bug）。
+- **用户色**（`config.json` 的 `color` 或 `groups` 映射，16 个中国传统色见 `PALETTE`）：网页版是卡片左侧 4px 色条 + 用户名；旧 tkinter 版染整行文字（Treeview tag 只能整行设，是控件限制不是 bug）。
 - **类型色**（`KIND_BG` / CSS 的 `--k-*` token）：网页版是卡片上的小 pill；旧版是整行底色。
 - 正文永远用 `--ink`，**不被用户色劫持**；`追加` 类型的色条是虚线。
 - 设计 token 以 [`docs/web-design.md`](web-design.md) §7 和 `web/app.css` 顶部 `:root` 为准；品牌字「谛听」是只含这两个字的 woff2 子集（1.3 KB），时间/计数用等宽字子集。
