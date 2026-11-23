@@ -52,12 +52,31 @@ _RAW = [
     (2, "15:02:44", "半仓过节", "发帖", "上证指数",
      "收盘了。这周就一句话：不追高，不割肉，持币过节。"),
     (0, -52, "同花顺野人", "发帖", "九阳股份",
-     "$九阳股份(002242)$ 我反正卖了好久了。后面涨跌与我无关了。\n[图片]"),
+     "$九阳股份(002242)$ 我反正卖了好久了。后面涨跌与我无关了。"),
     (1, "21:30:05", "同花顺野人", "发帖", "同花顺",
      "股吧没啥好看的，也没啥好争执的。明天咱们还是关心一下自己的账户吧！"),
 ]
 
 _ICON = {"发帖": "📝", "评论": "💬", "转发": "🔁", "追加": "➕"}
+
+# 示例配图：--mock 下用标准库现场画几张 PNG 放进临时目录，不往仓库里塞二进制图片、也不联网。
+# URL 故意用东财图床的样子：/img 接口的域名白名单要能放行，本地文件按 URL 的 sha1 命名。
+MOCK_IMAGES = [
+    "https://gbres.dfcfw.com/mock/chart-1.png",
+    "https://gbres.dfcfw.com/mock/chart-2.png",
+    "https://gbres.dfcfw.com/mock/chart-3.png",
+    "https://gbres.dfcfw.com/mock/phone-shot.png",
+    "https://gbres.dfcfw.com/mock/chart-4.png",
+]
+# 给 _RAW 里哪几条动态配图（索引对应 _RAW 的顺序，配图让示例列表一打开就有图可看；
+# 第 1 条故意给 5 张，用来验证「收起时 4 张 + N」和展开后的多图排列）
+_PIC_ROWS = {
+    0: MOCK_IMAGES[:5],   # 5 张：收起时 4 张 + 「+1」，点开后在灯箱里翻
+    2: [MOCK_IMAGES[1]],
+    4: [MOCK_IMAGES[2], MOCK_IMAGES[3]],
+    10: [MOCK_IMAGES[3]],
+}
+
 
 # 随机新动态的文案池
 _BAR_CODES = {
@@ -89,11 +108,85 @@ def _entry(day_off, hms, name, kind, bar, content, quote=None, key=None):
         "name": name, "kind": kind, "icon": _ICON[kind], "time": t, "bar": bar,
         "content": content, "link": link,
         "quote_user": quote[0] if quote else "", "quote_text": quote[1] if quote else "",
+        "images": [],
     }
+
+
+def _png_bytes(w, h, pix):
+    """把 [[(r,g,b), ...], ...] 编码成 PNG（纯标准库，不引入 Pillow）。"""
+    import struct
+    import zlib
+    raw = b"".join(b"\x00" + b"".join(bytes(px) for px in row) for row in pix)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6))
+            + chunk(b"IEND", b""))
+
+
+def _mock_png(seed):
+    """画一张假的行情图（第 4 张是竖版手机截图）：用来离线验证缩略图、灯箱和多图切换。"""
+    rnd = random.Random(seed * 7919 + 11)
+    portrait = seed == 3
+    w, h = (300, 560) if portrait else (520, 320)
+    pix = [[(247, 248, 250)] * w for _ in range(h)]
+    grid, up, dn, ma = (231, 234, 239), (217, 56, 58), (27, 167, 132), (23, 114, 180)
+    top, bottom = (24, h - 24)
+    if portrait:
+        # 顶栏 + 几行灰条 + 下方 K 线，模拟一张手机截图（验证长图在卡片里的缩放）
+        for y in range(56):
+            for x in range(w):
+                pix[y][x] = (28, 32, 40)
+        for i in range(6):
+            y0, lw = 76 + i * 26, rnd.randint(120, 250)
+            color = (244, 245, 248) if i == 0 else (214, 218, 226)
+            for y in range(y0, y0 + 10):
+                for x in range(20, min(w, 20 + lw)):
+                    pix[y][x] = color
+        top, bottom = 260, 520
+    price = (top + bottom) / 2
+    for x in range(0, w, 40):
+        for y in range(top, bottom):
+            pix[y][x] = grid
+    for y in range(top, bottom, 40):
+        for x in range(w):
+            pix[y][x] = grid
+    # K 线：随机游走，画实体 + 上下影线（y 轴向下，收盘价更小 = 上涨）
+    step = 14 if portrait else 15
+    pts = []
+    x = 18
+    while x < w - 18:
+        o = price
+        price = max(top + 8, min(bottom - 8, price + rnd.uniform(-(bottom - top) * 0.08, (bottom - top) * 0.08)))
+        color = up if price < o else dn
+        for y in range(int(max(o, price) - rnd.uniform(3, 12)), int(min(o, price) + rnd.uniform(3, 12)) + 1):
+            pix[y][x + 3] = color
+        for y in range(int(min(o, price)), int(max(o, price)) + 1):
+            for dx in range(6):
+                pix[y][x + dx] = color
+        pts.append((x + 2, (o + price) / 2))
+        x += step
+    # 5 周期均线：连成一条蓝线
+    vals = [p[1] for p in pts]
+    avg = [sum(vals[max(0, i - 4):i + 1]) / len(vals[max(0, i - 4):i + 1]) for i in range(len(vals))]
+    for i in range(1, len(pts)):
+        x0, x1 = pts[i - 1][0], pts[i][0]
+        for xx in range(x0, x1 + 1):
+            t = 0 if x1 == x0 else (xx - x0) / (x1 - x0)
+            y = int(avg[i - 1] + (avg[i] - avg[i - 1]) * t)
+            for yy in (y, y + 1):
+                if 0 <= yy < h:
+                    pix[yy][xx] = ma
+    return _png_bytes(w, h, pix)
 
 
 def sample_items():
     rows = [_entry(*r) for r in _RAW]
+    for i, urls in _PIC_ROWS.items():
+        rows[i]["images"] = list(urls)
     rows.sort(key=lambda x: x["time"])
     return rows
 
@@ -106,6 +199,14 @@ class MockCore(core.MonitorCore):
         self.worker = None
         self.stop_event = threading.Event()
         self.running = False
+        # 示例配图放临时目录：不碰真实的 images/ 缓存，进程退出随临时目录一起丢
+        monitor.IMAGES_DIR = os.path.join(tempfile.mkdtemp(prefix="diting-mock-img-"), "images")
+        os.makedirs(monitor.IMAGES_DIR, exist_ok=True)
+        for i, url in enumerate(MOCK_IMAGES):
+            path = os.path.join(monitor.IMAGES_DIR, monitor.image_name(url))
+            if not os.path.exists(path):
+                with open(path, "wb") as f:
+                    f.write(_mock_png(i))
         self.items = sample_items()
         self.item_keys = {e["key"] for e in self.items}
         self.lock = threading.Lock()
@@ -215,7 +316,10 @@ class MockCore(core.MonitorCore):
                     bar = rnd.choice(_BARS)
                     code = _BAR_CODES.get(bar, "300308")
                     hms = "%02d:%02d:%02d" % (rnd.randint(9, 15), rnd.randint(0, 59), rnd.randint(0, 59))
-                    rows.append(_entry(day, hms, u["name"], kind, bar, tpl.format(bar=bar, code=code)))
+                    row = _entry(day, hms, u["name"], kind, bar, tpl.format(bar=bar, code=code))
+                    if rnd.random() < 0.15:   # 老历史里也撒几张图，验证「加载更早」后的懒加载/灯箱
+                        row["images"] = [rnd.choice(MOCK_IMAGES[:3])]
+                    rows.append(row)
             rows.sort(key=lambda x: (x["time"], x["key"]))
             self._older_cache = rows
         return self._older_cache
@@ -347,6 +451,8 @@ class MockCore(core.MonitorCore):
             now = datetime.now()
             e = _entry(0, now.strftime("%H:%M:%S"), u["name"], kind, bar,
                        tpl.format(bar=bar, code=code), key="MOCK%d" % self._seq)
+            if self._seq % 3 == 0:   # 每三条随机新动态带一~两张配图
+                e["images"] = random.sample(MOCK_IMAGES, random.choice([1, 2]))
             with self.lock:
                 self.items.append(e)
                 self.item_keys.add(e["key"])

@@ -9,6 +9,7 @@
   推特发帖:      twitter-cli (twitter user-posts @handle --json)，需 X 账号 cookie
 推送渠道: Server酱(serverchan) 或 PushPlus(pushplus)；桌面版用 Windows 通知
 """
+import hashlib
 import html as html_mod
 import json
 import os
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import urllib.request
 import urllib.parse
+import uuid
 from datetime import datetime
 
 try:
@@ -33,6 +35,17 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 STATE_PATH = os.path.join(BASE_DIR, "state.json")
 LOG_PATH = os.path.join(BASE_DIR, "monitor.log")
 DB_PATH = os.path.join(BASE_DIR, "messages.db")
+
+# ---------- 配图本地缓存 ----------
+# 动态里的配图下载到 images/，按 URL 的 sha1 命名（内容寻址：同一个地址只有一份，删了也不影响 DB）。
+# 目录是运行时产物，.gitignore 的白名单策略本来就不会跟踪它；整个目录随时可以删，前端取图时会自动重下。
+IMAGES_DIR = os.path.join(BASE_DIR, "images")
+IMAGE_MAX_BYTES = 12 * 1024 * 1024           # 单张上限，超过就放弃（防止误下视频/压缩包）
+IMAGE_CACHE_MAX_BYTES = 1536 * 1024 * 1024   # 缓存总量上限 1.5 GB，超了按最久没访问的删到 80%
+IMAGE_LIMIT_PER_ITEM = 9                     # 一条动态最多留几张图
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
+# /img 是 GET（<img> 请求不带 Origin，没法校验自己），只允许去下面这些图床取图，防被别的网页当代理用。
+IMAGE_HOSTS = ("dfcfw.com", "eastmoney.com", "thsi.cn", "10jqka.com.cn", "sinaimg.cn", "twimg.com")
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -95,7 +108,8 @@ def save_state(state):
 # 只在主线程用(app.py 只从 _add_item 里写、从启动流程里读)，故意不开 check_same_thread=False。
 # 读出来直接塞进列表的展示字段。quote_user/quote_text 是「被回复的那条评论」（只有股吧"回复评论"才有），后加的列，
 # 老库靠 get_db() 里的 ALTER TABLE 补上，读出来是 None 时统一转成空串。
-MESSAGE_COLS = ["key", "name", "kind", "icon", "time", "bar", "content", "link", "quote_user", "quote_text"]
+# images 是配图 URL 的 JSON 数组（本地文件名由 URL 算出来，不在库里存）；老行读出来是空串，统一转成 []。
+MESSAGE_COLS = ["key", "name", "kind", "icon", "time", "bar", "content", "link", "quote_user", "quote_text", "images"]
 _SELECT_COLS = ", ".join(MESSAGE_COLS)
 
 
@@ -114,7 +128,7 @@ def get_db():
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(time)")
     have = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
-    for col in ("quote_user", "quote_text"):
+    for col in ("quote_user", "quote_text", "images"):
         if col not in have:
             conn.execute("ALTER TABLE messages ADD COLUMN %s TEXT" % col)
     # AI 日报缓存：同一个人同一天只花一次钱；item_count 记生成时喂了多少条，前端据此提示"又有新动态，要不要重新生成"
@@ -241,17 +255,38 @@ def save_my_meta(conn, meta):
 
 
 def _rows_to_dicts(cur):
-    return [{k: (v if v is not None else "") for k, v in zip(MESSAGE_COLS, r)} for r in cur.fetchall()]
+    """把查询结果转成展示条目。images 在库里是 JSON 字符串，这里统一还原成列表。"""
+    rows = []
+    for r in cur.fetchall():
+        d = {k: (v if v is not None else "") for k, v in zip(MESSAGE_COLS, r)}
+        d["images"] = parse_images(d.get("images"))
+        rows.append(d)
+    return rows
+
+
+def parse_images(value):
+    """DB 里的 images 列是 JSON 数组字符串；老行是 NULL/空串，统一返回 []。"""
+    if isinstance(value, list):
+        return [str(x) for x in value if x]
+    s = (value or "").strip() if isinstance(value, str) else ""
+    if not s:
+        return []
+    try:
+        data = json.loads(s)
+    except Exception:
+        return []
+    return [str(x) for x in data if x] if isinstance(data, list) else []
 
 
 def save_message(conn, entry):
     """entry 是 app.py self.items 里那种已经处理好的 dict(key/name/kind/icon/time/bar/content/link)。"""
     conn.execute(
-        "INSERT OR IGNORE INTO messages (key, name, kind, icon, time, bar, content, link, quote_user, quote_text, saved_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO messages (key, name, kind, icon, time, bar, content, link, quote_user, quote_text, images, saved_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (entry["key"], entry["name"], entry["kind"], entry.get("icon", ""), entry["time"],
          entry.get("bar", ""), entry.get("content", ""), entry.get("link", ""),
          entry.get("quote_user", ""), entry.get("quote_text", ""),
+         json.dumps(entry.get("images") or [], ensure_ascii=False),
          datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     conn.commit()
 
@@ -358,6 +393,170 @@ def make_link(code, post_id):
     return "https://guba.eastmoney.com/"
 
 
+# ---------- 配图：URL 提取 + 本地缓存 ----------
+# 各来源的列表接口直接给图片地址（不用为配图多发一次请求）：
+#   股吧发帖 post_pic_url（/size500/ 缩略图，去掉这一段就是原图）、source_post_pic_url（转发的原帖配图）
+#   股吧评论 reply_picture（单张 URL）、source_reply_picture（被回复评论的配图）
+#   同花顺  image.urls
+# 推特/微博下线中，恢复时在 parse_tweets / parse_weibo 里补 images 字段即可。
+IMG_SRC_RE = re.compile(r"""<img[^>]+(?:data-)?src=["']([^"']+)["']""", re.I)
+
+
+def _pic_urls(value):
+    """接口里的图片字段可能是列表、单个 URL、或者 JSON 字符串，统一成 URL 列表。"""
+    if not value:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(x) for x in value if x]
+    s = str(value).strip()
+    if s.startswith("["):
+        try:
+            data = json.loads(s)
+            if isinstance(data, list):
+                return [str(x) for x in data if x]
+        except Exception:
+            pass
+    return [x for x in re.split(r"[,;\s]+", s) if x]
+
+
+def html_images(s):
+    """从富文本 HTML 里抠 <img src>：帖子追加、同花顺全文里都可能带图。"""
+    return [html_mod.unescape(u).strip() for u in IMG_SRC_RE.findall(s or "")]
+
+
+def image_url_ok(url):
+    """只放行白名单图床的 http(s) 地址。/img 是 GET 接口，这是防止被当作任意请求代理的防线。"""
+    try:
+        p = urllib.parse.urlsplit(url)
+        host = (p.hostname or "").lower()
+    except Exception:
+        return False
+    if p.scheme not in ("http", "https") or not host:
+        return False
+    return any(host == h or host.endswith("." + h) for h in IMAGE_HOSTS)
+
+
+def pick_images(*groups):
+    """把几组图片地址合并成最终要存的列表：去空、去非白名单、去重，最多 IMAGE_LIMIT_PER_ITEM 张。"""
+    out, seen = [], set()
+    for group in groups:
+        for u in _pic_urls(group):
+            u = u.strip()
+            if not u or u in seen or not image_url_ok(u):
+                continue
+            seen.add(u)
+            out.append(u)
+    return out[:IMAGE_LIMIT_PER_ITEM]
+
+
+def image_name(url):
+    """本地缓存文件名 = URL 的 sha1 + 扩展名。内容寻址，天然去重，同一个地址永远对应同一个文件。"""
+    ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1].lower()
+    if ext not in IMAGE_EXTS:
+        ext = ".jpg"
+    return hashlib.sha1(url.encode("utf-8")).hexdigest() + ext
+
+
+def image_path(url):
+    """本地已经缓存过这张图就返回绝对路径，否则返回空串。"""
+    if not image_url_ok(url):
+        return ""
+    p = os.path.join(IMAGES_DIR, image_name(url))
+    return p if os.path.isfile(p) else ""
+
+
+def _download_image(url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Referer": "https://guba.eastmoney.com/",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    })
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        data = resp.read(IMAGE_MAX_BYTES + 1)
+    if len(data) > IMAGE_MAX_BYTES:
+        raise RuntimeError("图片超过 %d MB" % (IMAGE_MAX_BYTES // 1024 // 1024))
+    if not data:
+        raise RuntimeError("图片是空的")
+    if ctype and not ctype.startswith("image/"):
+        raise RuntimeError("返回的不是图片：%s" % ctype[:40])
+    return data
+
+
+def fetch_image(url):
+    """把一张图缓存到本地，返回本地文件名（已缓存就直接返回，不联网）。
+    东财的地址里带 /size500/ 是缩略图，同一路径去掉这一段就是原图：优先存原图，原图拿不到再退回缩略图；
+    缓存文件名始终按传入的 URL 算，所以同一个地址只会有一份缓存。"""
+    if not image_url_ok(url):
+        raise ValueError("图片域名不在白名单里：%s" % url[:80])
+    name = image_name(url)
+    local = os.path.join(IMAGES_DIR, name)
+    if os.path.isfile(local):
+        return name
+    urls = [url]
+    big = url.replace("/size500/", "/")
+    if big != url:
+        urls.insert(0, big)
+    last = None
+    for u in urls:
+        try:
+            data = _download_image(u)
+        except Exception as e:
+            last = e
+            continue
+        os.makedirs(IMAGES_DIR, exist_ok=True)
+        tmp = "%s.%s.tmp" % (local, uuid.uuid4().hex[:8])
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, local)
+        except OSError as e:
+            last = e
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            continue
+        trim_image_cache()
+        return name
+    raise RuntimeError("取图失败：%s" % (last or "没有内容"))
+
+
+_image_trim_at = 0.0
+
+
+def trim_image_cache(force=False):
+    """缓存总量超过上限时按最久没访问的（mtime）删到 80%，一小时最多扫一次目录。
+    被删掉的图如果以后又要在页面上显示，/img 会重新下载；离线时就显示占位。"""
+    global _image_trim_at
+    now = time.time()
+    if not force and now - _image_trim_at < 3600:
+        return
+    _image_trim_at = now
+    try:
+        files, total = [], 0
+        for e in os.scandir(IMAGES_DIR):
+            if not e.is_file() or e.name.endswith(".tmp"):
+                continue
+            st = e.stat()
+            files.append((st.st_mtime, st.st_size, e.path))
+            total += st.st_size
+    except OSError:
+        return
+    if total <= IMAGE_CACHE_MAX_BYTES:
+        return
+    target = int(IMAGE_CACHE_MAX_BYTES * 0.8)
+    files.sort()
+    for _, size, path in files:
+        if total <= target:
+            break
+        try:
+            os.remove(path)
+            total -= size
+        except OSError:
+            pass
+
+
 # ---------- 解析为统一格式 ----------
 def parse_posts(uid, page=1):
     data = fetch_json(POST_API % (uid, page), uid)
@@ -380,6 +579,8 @@ def parse_posts(uid, page=1):
             "ctx_user": p.get("source_post_user_nickname") or "",
             "ctx_text": (p.get("source_post_title") or p.get("source_post_content") or "").strip(),
             "link": make_link(code, pid),
+            # 转发时原帖的配图也一起收（source_post_pic_url），转发者往往就是冲着那张图转的
+            "images": pick_images(p.get("post_pic_url"), p.get("post_pic_url2"), p.get("source_post_pic_url")),
         })
     return items
 
@@ -411,6 +612,8 @@ def parse_replies(uid, page=1):
             "link": make_link(code, src_post),
             "quote_user": (r.get("source_reply_user_nickname") or "").strip() if quote_text else "",
             "quote_text": quote_text,
+            # 评论也能带图：reply_picture 是自己配的图，source_reply_picture 是被回复那条评论的图
+            "images": pick_images(r.get("reply_picture"), r.get("source_reply_picture")),
         })
     return items
 
@@ -646,10 +849,7 @@ def parse_ths(uid):
             continue
         text = ths_text((c.get("abstract") or {}).get("content") or "")
         title = ths_text((c.get("title") or {}).get("content") or "") if isinstance(c.get("title"), dict) else ""
-        n_img = len((c.get("image") or {}).get("urls") or [])
-        if n_img:
-            pic = "[图片×%d]" % n_img if n_img > 1 else "[图片]"
-            text = (text + "\n" + pic) if text else pic
+        pics = pick_images((c.get("image") or {}).get("urls"))
         stocks = [t.get("name") for t in (c.get("tag") or {}).get("tags") or []
                   if t.get("type") == "stock" and t.get("name")]
         items.append({
@@ -664,6 +864,7 @@ def parse_ths(uid):
             "ctx_user": "",
             "ctx_text": "",
             "link": info.get("pc_jump_url") or info.get("jump_url") or "",
+            "images": pics,
             "ths_content_id": _ths_content_id(info.get("jump_url") or info.get("pc_jump_url") or ""),
         })
     return items
@@ -680,14 +881,15 @@ def complete_ths_truncated(items, seen_keys, on_error=None):
         cid = it.pop("ths_content_id", "")
         if it["key"] in seen_keys or not cid:
             continue
-        body = it["content"].split("\n[图片")[0].rstrip()
+        body = it["content"].rstrip()
         if not body.endswith(("...", "…")):
             continue
         try:
             post = _ths_request(THS_POST_API % cid).get("post") or {}
             full = ths_text(post.get("content") or "")
             if len(full) > len(body):
-                it["content"] = full + it["content"][len(body):]
+                it["content"] = full
+                it["images"] = pick_images(it.get("images"), html_images(post.get("content")))
         except Exception as e:
             if on_error:
                 on_error(it, e)
@@ -808,6 +1010,8 @@ def parse_post_appends(code, post_id):
             "ctx_user": "",
             "ctx_text": "",
             "link": link,
+            # 追加正文里可以直接插图（作者更新时补的图），从 HTML 里抠出来
+            "images": pick_images(html_images(a.get("add_text"))),
         })
     return items
 

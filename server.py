@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import market as market_mod
+import monitor
 import summary as summary_mod
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +42,11 @@ MIME = {
     ".webmanifest": "application/manifest+json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
     ".woff": "font/woff",
@@ -77,11 +83,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_bytes(self, data, ctype, status=HTTPStatus.OK):
+    def _send_bytes(self, data, ctype, status=HTTPStatus.OK, cache="no-cache"):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
 
@@ -89,8 +95,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"ok": False, "error": msg}, status)
 
     def log_message(self, fmt, *args):
-        # SSE 长连接和静态文件太吵，只记 API 与错误
-        if self.path.startswith("/api/events") or self.path.startswith("/assets/"):
+        # SSE 长连接、静态文件和配图太吵，只记 API 与错误
+        if self.path.startswith(("/api/events", "/assets/", "/img")):
             return
         try:
             sys.stderr.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
@@ -113,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._api_items(parse_qs(u.query))
         if path == "/api/search":
             return self._api_search(parse_qs(u.query))
+        if path == "/img":
+            return self._api_image(parse_qs(u.query))
         if path == "/api/probe_user":
             return self._api_probe_user(parse_qs(u.query))
         if path == "/api/events":
@@ -402,6 +410,25 @@ class Handler(BaseHTTPRequestHandler):
         limit = _int_arg(qs, "limit", 100, 1, 500)
         rows = self.core.search(q, limit)
         self._send_json({"ok": True, "items": rows, "count": len(rows)})
+
+    def _api_image(self, qs):
+        """动态配图：本地缓存里有了就直接发，没有就现取一张存下来再发。
+        页面只请求 127.0.0.1，对外网的请求全在后端（浏览器 Network 面板里看不到东财/同花顺的图床）。
+        GET 带不了 Origin 校验（<img> 请求本来就不发 Origin），所以靠 monitor.image_url_ok 的域名白名单兜底。"""
+        url = (qs.get("u") or [""])[0].strip()
+        if not url:
+            return self._send_error_json(HTTPStatus.BAD_REQUEST, "u required")
+        if not monitor.image_url_ok(url):
+            return self._send_error_json(HTTPStatus.FORBIDDEN, "image host not allowed")
+        try:
+            name = monitor.fetch_image(url)   # 已缓存时直接返回文件名，不联网
+            with open(os.path.join(monitor.IMAGES_DIR, name), "rb") as f:
+                data = f.read()
+        except Exception as e:
+            return self._send_error_json(HTTPStatus.NOT_FOUND, "image unavailable: %s" % str(e)[:80])
+        # 文件名是 URL 的 sha1，内容不会变，可以让浏览器长期缓存
+        self._send_bytes(data, MIME.get(os.path.splitext(name)[1].lower(), "application/octet-stream"),
+                         cache="public, max-age=604800, immutable")
 
 
     def _api_events(self):

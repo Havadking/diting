@@ -277,6 +277,65 @@
     return { ctx: { label, title: title || "" }, body };
   }
 
+  /* ---------- 配图 ----------
+   * 条目里的 images 是图床上的远程地址；页面一律走本机 /img 接口（后端负责下载到 images/ 并缓存），
+   * 所以浏览器 Network 面板里看不到任何外部请求，断网也能看已经缓存过的图。
+   * 收起时显示一排缩略图，点开是灯箱大图，多图可以左右切、Esc 关闭。 */
+  const imgSrc = url => "/img?u=" + encodeURIComponent(url);
+
+  function Thumb({ url, onOpen }) {
+    const [bad, setBad] = useState(false);
+    if (bad) {
+      return html`<button class="im-bad" title="图片没取到，点击重试"
+                      onClick=${e => { e.stopPropagation(); setBad(false); }}>图片未加载</button>`;
+    }
+    return html`<button class="im" title="点开看大图" onClick=${e => { e.stopPropagation(); onOpen(); }}>
+      <img src=${imgSrc(url)} alt="" loading="lazy" decoding="async" onError=${() => setBad(true)}/>
+    </button>`;
+  }
+
+  function ImageStrip({ images, open, onOpen }) {
+    if (!images || !images.length) return null;
+    // 收起时最多 4 张、展开 9 张（一条动态后端最多存 9 张），多的用 +N 角标提示
+    const limit = open ? 9 : 4;
+    const shown = images.slice(0, limit);
+    const rest = images.length - shown.length;
+    return html`<div class="imgs">
+      ${shown.map((u, i) => html`
+        <span class="imwrap" key=${u}>
+          <${Thumb} url=${u} onOpen=${() => onOpen(images, i)}/>
+          ${rest > 0 && i === shown.length - 1 && html`<span class="im-more">+${rest}</span>`}
+        </span>`)}
+    </div>`;
+  }
+
+  function Lightbox({ state, onClose, onIndex }) {
+    const { images, index } = state;
+    const total = images.length;
+    const [bad, setBad] = useState(false);
+    useEffect(() => { setBad(false); }, [index]);
+    useEffect(() => {
+      const h = e => {
+        if (e.key === "Escape") onClose();
+        else if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
+        else if (e.key === "ArrowRight" && index < total - 1) onIndex(index + 1);
+      };
+      window.addEventListener("keydown", h);
+      return () => window.removeEventListener("keydown", h);
+    }, [index, total, onClose, onIndex]);
+    const stop = e => e.stopPropagation();
+    return html`
+      <div class="lightbox" role="dialog" aria-modal="true" aria-label="配图大图" onClick=${onClose}>
+        <button class="lightbox-x" title="关闭 (Esc)" onClick=${e => { stop(e); onClose(); }}>${I.x}</button>
+        ${index > 0 && html`<button class="lightbox-nav prev" title="上一张 (←)" onClick=${e => { stop(e); onIndex(index - 1); }}>${I.left}</button>`}
+        ${bad
+          ? html`<div class="lightbox-bad" onClick=${stop}>图片没取到<br/><span>图床可能拒绝访问，或者这张图已经删了</span></div>`
+          : html`<img class="lightbox-img" src=${imgSrc(images[index])} alt="" onClick=${stop} onError=${() => setBad(true)}/>`}
+        ${index < total - 1 && html`<button class="lightbox-nav next" title="下一张 (→)" onClick=${e => { stop(e); onIndex(index + 1); }}>${I.right}</button>`}
+        <div class="lightbox-cnt">${index + 1} / ${total}</div>
+      </div>`;
+  }
+
   /* ---------- store ---------- */
   const initial = { items: [], keys: new Set(), status: { text: "连接中…", running: false, last_check: "" },
                     users: [], groups: [], config: {}, connected: false, loaded: false, quit: false, hasMore: false,
@@ -361,13 +420,15 @@
   const BOTTOM_SLACK = 40;    // 距底部多少像素以内算"在底部"
 
   /* ---------- 组件 ---------- */
-  function Card({ it, color, open, isNew, dense, onToggle, kw, stockDict, stockRegex }) {
+  function Card({ it, color, open, isNew, dense, onToggle, kw, stockDict, stockRegex, onOpenImage }) {
     const k = KINDS[it.kind] || KINDS["发帖"];
     const { ctx, body } = useMemo(() => splitCtx(it), [it]);
     const cls = ["card", open && "open", isNew && "new", it.kind === "追加" && "append"].filter(Boolean).join(" ");
     const style = color ? { "--uc": color } : undefined;
     const titleTip = !open ? `${it.name} [${it.kind}] ${it.bar && it.bar !== "—" ? "· " + it.bar : ""}: ${it.content || ""}`
                               + (it.quote_text ? `\n↳ 回复 ${it.quote_user || "股友"}：${it.quote_text}` : "") : undefined;
+    // 纯配图动态的正文是占位符（后端写 "(图片)"），有图就别再显示这句
+    const bodyText = it.images && it.images.length && (body === "(无正文)" || body === "(图片)") ? "" : body;
 
     const barCode = useMemo(() => {
       if (it.link) {
@@ -405,7 +466,8 @@
             <blockquote class="quote" title="被回复的评论">
               <span class="qwho">${it.quote_user || "股友"}：</span>${renderRichContent(it.quote_text, kw, stockDict, stockRegex)}
             </blockquote>`}
-          <div class="txt">${renderRichContent(body, kw, stockDict, stockRegex)}</div>
+          <div class="txt">${renderRichContent(bodyText, kw, stockDict, stockRegex)}</div>
+          <${ImageStrip} images=${it.images} open=${open} onOpen=${onOpenImage}/>
           ${open && html`
             <div class="foot">
               ${it.link && html`<a href=${it.link} target="_blank" rel="noopener" onClick=${e => e.stopPropagation()}>打开原帖 ↗</a>`}
@@ -427,7 +489,7 @@
       </div>`;
   }
 
-  function DateGroup({ date, list, isToday, collapsed, onToggle, colorOf, openKey, setOpenKey, newKeys, dense, kw, firstUnreadKey, dividerTime, onClearDivider, stockDict, stockRegex }) {
+  function DateGroup({ date, list, isToday, collapsed, onToggle, colorOf, openKey, setOpenKey, newKeys, dense, kw, firstUnreadKey, dividerTime, onClearDivider, stockDict, stockRegex, onOpenImage }) {
     return html`
       <section>
         <div class="dhead">
@@ -445,7 +507,7 @@
               <${React.Fragment} key=${it.key}>
                 ${it.key === firstUnreadKey && html`<${UnreadDivider} time=${dividerTime} onClear=${onClearDivider}/>`}
                 <${Card} it=${it} color=${colorOf(it.name)} open=${openKey === it.key} isNew=${newKeys.has(it.key)} dense=${dense}
-                         kw=${kw} stockDict=${stockDict} stockRegex=${stockRegex}
+                         kw=${kw} stockDict=${stockDict} stockRegex=${stockRegex} onOpenImage=${onOpenImage}
                          onToggle=${() => setOpenKey(k => (k === it.key ? null : it.key))}/>
               </${React.Fragment}>`)}
           </div>`}
@@ -1238,6 +1300,9 @@
     const [olderBusy, setOlderBusy] = useState(false);
     const prependRef = useRef(null);   // 「加载更早」插入前记下滚动高度，渲染后把视口钉在原处
     const [msg, setMsg] = useState(null);
+    // 配图灯箱：{ images: [url...], index }，null 表示没开
+    const [lightbox, setLightbox] = useState(null);
+    const openImage = useCallback((images, index) => setLightbox({ images, index }), []);
     const toastTimer = useRef(null);
     const toast = useCallback((text, kind) => {
       setMsg({ text, kind });
@@ -1670,7 +1735,7 @@
 
     const st = s.status;
     return html`
-      <div class=${"app" + (rail ? " rail" : "") + (dense ? " dense" : "") + (showMarket ? " with-mkt" : "")}>
+      <div class=${"app" + (rail ? " rail" : "") + (dense ? " dense" : "") + (showMarket ? " with-mkt" : "") + (lightbox ? " lb-open" : "")}>
         ${showMarket && html`<${MarketStrip} data=${s.market} onHide=${() => setShowMarket(false)}/>`}
         <header class="topbar">
           <div class="brand">
@@ -1813,7 +1878,7 @@
               <${DateGroup} key=${d} date=${d} list=${list} isToday=${d === td} collapsed=${collapsedOf(d)}
                             onToggle=${() => toggleDate(d)} colorOf=${colorOf} openKey=${openKey} setOpenKey=${setOpenKey} newKeys=${newKeys} dense=${dense} kw=${activeQuery}
                             firstUnreadKey=${firstUnreadKey} dividerTime=${dividerTime} onClearDivider=${() => setFirstUnreadKey(null)}
-                            stockDict=${stockDict} stockRegex=${stockRegex}/>`)}
+                            stockDict=${stockDict} stockRegex=${stockRegex} onOpenImage=${openImage}/>`)}
             ${s.loaded && !s.items.length && html`<p class="empty">还没有任何动态。</p>`}
             ${s.loaded && s.items.length > 0 && !filteredShown.length && html`<p class="empty">当前筛选/搜索下没有动态。<button class="link" onClick=${() => { clearSearch(); setFilter({ user: null, group: null, kindOff: new Set() }); }}>清除筛选与搜索</button></p>`}
           </div>
@@ -1826,6 +1891,8 @@
         ${drawer && html`<${Drawer} users=${s.users} groups=${s.groups} config=${s.config} sound=${sound} onToggleSound=${setSound} soundName=${soundName} onSoundName=${setSoundName} soundVol=${soundVol} onSoundVol=${setSoundVol} onClose=${() => setDrawer(false)} onSaved=${() => fetchSnapshot(dispatch).catch(() => {})} toast=${toast}/>`}
         ${aiDrawer && html`<${AiDrawer} onClose=${() => setAiDrawer(false)} toast=${toast} onSaved=${() => setAiVersion(v => v + 1)}/>`}
         <${Toast} msg=${msg}/>
+        ${lightbox && html`<${Lightbox} state=${lightbox} onClose=${() => setLightbox(null)}
+                                       onIndex=${i => setLightbox(lb => (lb ? { ...lb, index: i } : lb))}/>`}
         ${s.quit && html`
           <div class="scrim quit">
             <div class="quit-box">

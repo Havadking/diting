@@ -103,6 +103,7 @@ class MonitorCore:
         # 不落盘——重启后自然清空，靠正常轮询重新发现"发布在24小时内"的帖子来重建，够用了。
         self._append_watch = {}
         self._init_my_sync()
+        self._init_image_cache()
         self.refresh_config_maps()
         self._load_history_from_db()
         if not HAS_TOAST:
@@ -270,6 +271,37 @@ class MonitorCore:
             self.items.clear()
             self.item_keys.clear()
         self._broadcast("cleared", {})
+
+    # ---------- 配图缓存 ----------
+    # 只做预取：条目里存的是图片 URL，本地缓存按 URL 的 sha1 落在 monitor.IMAGES_DIR。
+    # 预取线程和轮询线程完全独立——图床慢/被墙时最多拖慢自己，不会卡住抓动态。
+    def _init_image_cache(self):
+        self._img_queue = queue.Queue(maxsize=1000)
+        self._img_fail_streak = 0
+        threading.Thread(target=self._img_worker, daemon=True).start()
+
+    def _prefetch_images(self, urls):
+        q = getattr(self, "_img_queue", None)
+        if not q:
+            return
+        for u in urls or []:
+            try:
+                q.put_nowait(u)
+            except queue.Full:
+                return
+
+    def _img_worker(self):
+        while True:
+            url = self._img_queue.get()
+            try:
+                if not monitor.image_path(url):
+                    monitor.fetch_image(url)
+                self._img_fail_streak = 0
+            except Exception:
+                # 连续失败就指数放慢（封顶约 20 秒一张）：图床挂了的时候别让队列一直按原速等超时
+                self._img_fail_streak = min(self._img_fail_streak + 1, 5)
+            base = min(20.0, 0.4 * (2 ** self._img_fail_streak)) if self._img_fail_streak else 0.4
+            time.sleep(random.uniform(base, base * 1.6))
 
     # ---------- 我的评论 ----------
     # 自己账号（config.json 的 my_uid）的全部历史评论。和监控轮询完全独立：点「同步」才起一条临时线程翻 myreply 接口，
@@ -1083,8 +1115,11 @@ class MonitorCore:
                 return None
             self.item_keys.add(it["key"])
             raw = (it["content"] or it["title"] or "").strip()
+            images = [u for u in (it.get("images") or []) if u][:monitor.IMAGE_LIMIT_PER_ITEM]
+            # 纯配图、没有正文的动态别显示成「(无正文)」，前端看到 images 会隐藏这句占位
+            blank = "(图片)" if images else "(无正文)"
             if it["kind"] == "评论" and it["ctx_text"]:
-                content = "[评论《%s》] %s" % (it["ctx_text"][:14], raw or "(无正文)")
+                content = "[评论《%s》] %s" % (it["ctx_text"][:14], raw or blank)
             elif it["kind"] in ("转发", "转推") and (it["ctx_user"] or it["ctx_text"]):
                 ctx_user = it["ctx_user"] or "?"
                 if it["ctx_text"]:
@@ -1092,7 +1127,7 @@ class MonitorCore:
                 else:
                     content = ("[转推自 %s] %s" % (ctx_user, raw)).rstrip()
             else:
-                content = raw or "(无正文)"
+                content = raw or blank
             content = content.replace("\n", " ").replace("\r", " ").strip()
             entry = {
                 "key": it["key"], "name": name, "kind": it["kind"],
@@ -1102,6 +1137,8 @@ class MonitorCore:
                 # 股吧「回复评论」时被回复的那条评论，卡片展开后显示；其它来源为空串
                 "quote_user": (it.get("quote_user") or "").strip(),
                 "quote_text": " ".join((it.get("quote_text") or "").split()),
+                # 配图 URL 列表（远程地址），前端统一走本机 /img 接口看，图片本体缓存在 images/
+                "images": images,
             }
             self.items.append(entry)
             if len(self.items) > MAX_ROWS:
@@ -1114,4 +1151,5 @@ class MonitorCore:
                 monitor.save_message(db, entry)
             except Exception:
                 pass
+        self._prefetch_images(images)
         return entry

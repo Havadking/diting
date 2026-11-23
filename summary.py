@@ -81,7 +81,8 @@ def preprocess(items):
     for it in sorted(items, key=lambda x: (x["time"], x["key"])):
         ctx_kind, ctx_text, body = _split_ctx(it.get("content", ""))
         body = _clean(body)
-        if not body or body == "(无正文)":
+        # 纯图片条目（有配图没正文）后端写的是 "(图片)"；老数据是 "(无正文)"，两个都丢掉
+        if not body or body in ("(无正文)", "(图片)"):
             continue
         if it["kind"] == "转发":
             forward_bodies.add(body)

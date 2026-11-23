@@ -422,6 +422,28 @@
   @keyframes glow { from { background: var(--new-glow); } to { background: var(--card); } }
   .card.append .stripe { background: repeating-linear-gradient(180deg, var(--uc, var(--k-append-fg)) 0 6px, transparent 6px 10px); }
 
+  /* ---------- 配图：卡片里一排缩略图，点开是灯箱大图 ---------- */
+  .imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .imwrap { position: relative; display: inline-flex; }
+  .imgs .im {
+    display: block; padding: 0; border: 1px solid var(--line); border-radius: 7px; overflow: hidden;
+    background: var(--bg); cursor: zoom-in; line-height: 0;
+  }
+  .imgs .im img { display: block; height: 100px; width: auto; max-width: 200px; object-fit: cover; }
+  .card:not(.open) .imgs { max-height: 100px; overflow: hidden; }
+  .card.open .imgs .im img { height: auto; max-height: 260px; max-width: min(100%, 380px); object-fit: contain; }
+  .imgs .im-more {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 14, 22, .45); color: #fff; font-size: 16px; font-weight: 600;
+    border-radius: 7px; pointer-events: none;
+  }
+  .im-bad {
+    display: flex; align-items: center; justify-content: center; height: 100px; min-width: 120px; padding: 0 10px;
+    border: 1px dashed var(--line-strong); border-radius: 7px; background: var(--bg); color: var(--ink-3);
+    font-size: 12px; cursor: pointer;
+  }
+  .im-bad:hover { color: var(--ink); border-color: var(--ink-3); }
+
   .empty { color: var(--ink-3); padding: 40px 0; text-align: center; }
   .link { color: var(--accent); padding: 0 4px; }
   .link:hover { text-decoration: underline; }
@@ -468,6 +490,10 @@
   .dense .card:not(.open) .t { font-size: 11px; padding-left: 8px; flex-shrink: 0; }
   /* 下行：正文占满整行，短评论一行，长帖最多两行 */
   .dense .card:not(.open) .txt { font-size: 13.5px; line-height: 1.5; }
+  .dense .card:not(.open) .imgs { max-height: 40px; margin-top: 2px; gap: 4px; }
+  .dense .card:not(.open) .imgs .im img { height: 40px; max-width: 100px; }
+  .dense .card:not(.open) .im-bad { height: 40px; min-width: 80px; font-size: 10px; }
+  .dense .card:not(.open) .im-more { font-size: 12px; }
   .dense .card:not(.open).new .body::after { top: 6px; right: 12px; font-size: 10px; line-height: 14px; padding: 0 3px; }
   .dense .card:not(.open).new .t { margin-right: 26px; }
   .dense .card.open {
@@ -722,6 +748,37 @@
   .quit-box code { font-family: var(--mono); background: var(--card); padding: 1px 6px; border-radius: 4px; }
   .btn:disabled { opacity: .5; cursor: default; }
 
+  /* ---------- 配图灯箱 ---------- */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+    padding: 44px; background: rgba(8, 11, 17, .88);
+  }
+  .lb-open .main { overflow: hidden; }   /* 灯箱开着时别让背后的列表跟着滚 */
+  .lightbox-img {
+    max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, .55); background: var(--card);
+  }
+  .lightbox-x, .lightbox-nav {
+    position: absolute; display: inline-flex; align-items: center; justify-content: center;
+    color: #e7eaf0; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .18);
+    border-radius: 999px; width: 40px; height: 40px; cursor: pointer;
+  }
+  .lightbox-x { top: 16px; right: 18px; }
+  .lightbox-x:hover, .lightbox-nav:hover { background: rgba(255, 255, 255, .2); }
+  .lightbox-x svg, .lightbox-nav svg { width: 18px; height: 18px; }
+  .lightbox-nav { top: 50%; transform: translateY(-50%); width: 46px; height: 46px; }
+  .lightbox-nav.prev { left: 16px; }
+  .lightbox-nav.next { right: 16px; }
+  .lightbox-cnt {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+    color: #cfd4dc; font-family: var(--mono); font-size: 12px; letter-spacing: .06em;
+  }
+  .lightbox-bad {
+    padding: 28px 36px; border-radius: 10px; background: rgba(255, 255, 255, .06);
+    border: 1px dashed rgba(255, 255, 255, .22); color: #e7eaf0; font-size: 14px; line-height: 1.8; text-align: center;
+  }
+  .lightbox-bad span { color: #98a0ae; font-size: 12px; }
+
   /* ---------- AI 日报页 ---------- */
   .tb-actions .btn.active, .btn.active { background: var(--bg); border-color: var(--line-strong); color: var(--ink); }
   .sum { max-width: 880px; margin: 0 auto; padding: 16px 28px 80px; }
@@ -839,5 +896,7 @@
     .search-wrap { max-width: 130px; }
     .add-form { flex-direction: column; align-items: stretch; }
     .input-text.uid-input, .input-text.name-input { width: 100%; }
+    .lightbox { padding: 14px; }
+    .lightbox-nav { display: none; }   /* 手机上用左右滑动更自然，先不做；按钮会挡住图 */
   }
 

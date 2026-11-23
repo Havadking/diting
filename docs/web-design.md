@@ -121,6 +121,7 @@ class MonitorCore:
 | GET | `/api/snapshot?limit=300` | — | `{items（内存里最近 limit 条）, has_more, status:{text,running,last_check}, users:[{name,uid,source,color,mute,hidden,check_appends}], config:{poll_interval_seconds, append_check_interval_seconds}}` |
 | GET | `/api/items?before=<time>&before_key=<key>&limit=200` | — | 从 `messages.db` 翻更早的历史（「加载更早」用，见 §8.3）；游标是 `(time, key)` 二元组，同一秒多条时不重不漏 |
 | GET | `/api/events` | — | SSE，`event: <type>\ndata: <json>\n\n`；连上先发一条 `status`；每 25 s 发 `: ping` 保活 |
+| GET | `/img?u=<url>` | — | 动态配图（见 onboarding §4.4）：本地 `images/` 有就直接发，没有就现取一张存下来再发；只放行东财/同花顺/微博/推特图床的 http(s) 地址（域名白名单），返回带 `Cache-Control: immutable` |
 | POST | `/api/control` | `{"action":"start"\|"stop"\|"clear"\|"test_toast"\|"quit"}` | `{"ok":true}`；`quit` 回复后 0.5 s 调 `os._exit(0)` |
 | POST | `/api/users` | `{"users":[{name,color,mute,check_appends}]}` | `{"ok":true}`；只写回请求里出现的用户，沿用现在"不遍历没渲染出来的用户"的规则（推特/微博下线期间不能被误清空） |
 | GET | `/api/ai/settings` | — | `{active, profiles:[{id,name,base_url,model,key_hint,has_key}], prompt, default_prompt}`；`api_key` 明文永远不出后端，只给脱敏的 `key_hint` |
@@ -129,7 +130,7 @@ class MonitorCore:
 | GET | `/api/ai/summary?name=&date=` | — | `{summary: 缓存的日报或 null, current_count: 当天现在的有效条数, done: [这天已生成过日报的博主名]}` |
 | POST | `/api/ai/summary` | `{name, date, force?}` | `{summary:{name,date,model,created_at,item_count,text}, cached}`；同步调模型，通常 20~60 秒；有缓存且不 `force` 就直接返回缓存 |
 
-`item` 字段与 `messages.db` 一致：`key, name, kind, icon, time, bar, content, link`。打开原帖直接前端 `<a target="_blank">`，不经过后端。
+`item` 字段与 `messages.db` 一致：`key, name, kind, icon, time, bar, content, link, quote_user, quote_text, images`。`images` 是配图远程 URL 的数组（没有图就是 `[]`），前端用 `/img?u=` 取图。打开原帖直接前端 `<a target="_blank">`，不经过后端。
 
 ## 6. 前端（`web/`）
 

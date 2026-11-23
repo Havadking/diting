@@ -26,6 +26,7 @@
 
 **页面**
 - 卡片模式 / 紧凑单行模式切换；卡片点开显示全文、原帖链接和行情链接。
+- 动态配图：股吧帖子/评论和同花顺帖子的配图会由后端下载到本机 `images/` 目录，卡片里显示一排缩略图（超过 4 张显示「+N」），点开是大图，多图可以左右切换、`Esc` 关闭。图片统一走本机的 `/img` 接口，浏览器不直接连图床，断网也能看已经缓存过的图；`images/` 目录可以随时整个删掉，下次看图会重新下载。
 - 正文里的 `$股票名(代码)$` 和所属股吧名会变成东方财富行情页链接。
 - 搜索：`/` 聚焦搜索框，边输入边过滤当前列表并高亮；回车再搜整个数据库。`Esc` 清空。
 - 「上次看到这里」：切走标签页再回来，会在切走的位置插一条分界线，标出之后来了哪些新动态。
@@ -138,7 +139,7 @@ AI 接口在「日报」页右上角的齿轮里配，存到 `config.json` 的 `
 
 - `groups` 是「组名 → 组色」，写的顺序就是侧栏里的顺序，组色留空串表示不设色；用户的 `group` 写组名。`color` 直接给用户指定颜色，优先于组色。页面里的 8 个色块是几种中国传统色，手填别的十六进制也行。
 - 推特 / 微博相关字段见 `config.example.json`，默认开关关着时不会读。
-- `config.json`、`state.json`、`messages.db`、`*.log` 都在 `.gitignore` 里，不会被提交。
+- `config.json`、`state.json`、`messages.db`、`images/`、`*.log` 都在 `.gitignore` 里，不会被提交。
 
 **UID 怎么找**：打开博主的股吧个人主页，地址栏形如 `https://i.eastmoney.com/5591057086910116`，那串数字就是。
 
@@ -156,6 +157,7 @@ AI 接口在「日报」页右上角的齿轮里配，存到 `config.json` 的 `
 - `server.py`：纯标准库 `ThreadingHTTPServer`，默认只绑 `127.0.0.1`。所有 `POST` 校验 `Origin` 头必须等于自己，防止别的网页用 `fetch` 打本地端口。
 - `web/app.js`：单文件 React + htm，状态在一个 `useReducer` 里；断线重连后重拉快照合并补漏。
 - `state.json` 只存每个来源见过的 key（各保留最近 500 条）用于去重；消息内容在 `messages.db`。
+- 配图：条目里存图片的远程 URL（`messages.db` 的 `images` 列），图片本体由后端下载到 `images/`，文件名是 URL 的 sha1。前端只请求本机 `/img?u=`，所以浏览器不直连图床；缓存超过 1.5 GB 会按最久没访问的删掉一部分。
 
 接口：
 
@@ -165,6 +167,7 @@ AI 接口在「日报」页右上角的齿轮里配，存到 `config.json` 的 `
 | `/api/events` | GET | SSE：`history` / `new` / `status` / `config` / `cleared` 事件 |
 | `/api/items?before=&before_key=&limit=` | GET | 往前翻更早的记录 |
 | `/api/search?q=&limit=` | GET | 搜整个 `messages.db`（正文、股吧、作者、被回复的评论） |
+| `/img?u=<url>` | GET | 动态配图：本地有缓存就直接发，没有就下载并存到 `images/` 再发；只允许东财/同花顺等几家图床 |
 | `/api/probe_user?uid=` | GET | 确认 UID 存在并返回昵称 |
 | `/api/users` | POST | 批量更新用户的颜色 / 静音 / 查追加 |
 | `/api/users/manage` | POST | 增删用户、改备注、改轮询参数 |
@@ -186,6 +189,7 @@ AI 接口在「日报」页右上角的齿轮里配，存到 `config.json` 的 `
 ├── test_once.py         抓取自检
 ├── run_gui.bat / run_gui_lan.bat / run_gui_tk.bat / run.bat
 ├── config.example.json
+├── images/               动态配图的本地缓存（运行时生成，可随时删）
 ├── docs/
 └── web/                 前端：index.html、app.js、app.css、图标、manifest、vendor/（React、htm、marked、两个字体）
 ```

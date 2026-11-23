@@ -79,6 +79,7 @@ server.py + web/     app.py             test_once.py
 | `mock_data.py` | `--mock` 的示例数据 + `MockCore` | 验证前端改动的主要手段 |
 | `state.json` | 去重用的 key 集合（每来源最近 500 条） | 运行时产物，别手删（删了会把现状当基线） |
 | `messages.db` | 消息持久化（SQLite，当前 4605 行，2026-07-02 ~ 2026-09-14） | 运行时产物 |
+| `images/` | 配图本地缓存（文件名 = URL 的 sha1，见 §4.4） | 运行时产物，可整个删掉；`.gitignore` 不跟踪 |
 
 ### 3.2 `monitor.py` 的双重身份（最容易踩的一个坑）
 
@@ -109,6 +110,9 @@ server.py + web/     app.py             test_once.py
 
 ```
 key, kind, icon, time, title, content, bar, ctx_user, ctx_text, link
+（可选）quote_user, quote_text   # 股吧「回复评论」时被回复的那条评论，来自 myreply 接口的 source_reply_*；其它来源不设
+（可选）images                   # 配图远程 URL 列表；各来源的列表接口直接带图（股吧 post_pic_url / reply_picture、
+                                 # 同花顺 image.urls），帖子「追加」从 add_text 的 HTML 里抠 <img src>，见 §4.4
 ```
 
 两个**载荷性约定**（不是风格问题，是正确性问题）：
@@ -126,14 +130,15 @@ key, kind, icon, time, title, content, bar, ctx_user, ctx_text, link
 `_add_item()` 把原始 item 加工成**成品条目**后再入列和写库：
 
 ```python
-{"key", "name", "kind", "icon", "time", "bar", "content", "link"}
+{"key", "name", "kind", "icon", "time", "bar", "content", "link", "quote_user", "quote_text", "images"}
 ```
 
 加工规则（都发生在 `_add_item`）：
 
 - 正文里**拼好上下文前缀**：`[评论《xx》] 正文` / `[转发自 某人《xx》] 正文` / `[转推自 某人] 正文`；
 - 换行统一替换成空格（保证一行渲染）；
-- 空正文填 `(无正文)`；`bar` 空则填 `—`。
+- 空正文填 `(无正文)`；有配图时改填 `(图片)`（前端看到 `images` 就不显示这句），`bar` 空则填 `—`；
+- `images` 是配图 URL 列表，原样入列/写库（库里的形式见 §4.4）。
 
 **DB 里存的就是这种成品**，所以 `load_recent_messages()` 取出来可以直接塞回列表，不需要重新解析。前端用正则 `CTX_RE` 把前缀再拆出来单独渲染成一条 ctx 小条（**DB 结构因此不用改**）——这是一个刻意的「后端拼、前端拆」设计。
 
@@ -143,6 +148,25 @@ key, kind, icon, time, title, content, bar, ctx_user, ctx_text, link
   - `groups` 既是配色表也是**分组定义**：dict 的插入顺序就是侧栏显示顺序（`json.dump` 保序），值为空串表示不设组色。`core.list_groups()` 会把用户引用了但表里没有的组名也补出来（颜色 `None`），侧栏才不会出现"有归属却没组头"的用户。`manage_config(update_all)` 收到 `groups` 列表时整表替换，并把引用了已删组的用户 `group` 清掉；没传 `groups` 的老客户端不动它。
 - `state.json`：`{skey: [key, ...]}`，每来源保留最近 500 条。skey：股吧用**裸 uid**、推特 `tw:<handle>`、微博 `wb:<uid>`、追加 `ap:<post_id>`。
 - **`config.json` 不在版本库里**（含 UID/Cookie/推送 key）。`save_config()` 先写 `.tmp` 再 `os.replace`，避免写一半崩了把配置清空。
+
+### 4.4 配图（本地缓存）
+
+图片地址来自列表接口本身，不用为配图多打请求（只有「追加」的图要从 `add_text` 的 HTML 里抠）：
+
+| 来源 | 字段 |
+|---|---|
+| 股吧发帖 | `post_pic_url`（列表，`/size500/` 缩略图；同路径去掉这段是原图）、`source_post_pic_url`（转发的原帖配图） |
+| 股吧评论 | `reply_picture`（单张 URL）、`source_reply_picture`（被回复评论的配图） |
+| 同花顺 | `image.urls` |
+| 帖子追加 | `add_text` 里的 `<img src>`（`monitor.html_images()`） |
+
+- 解析函数用 `monitor.pick_images()` 合并去重、只留 `IMAGE_HOSTS` 白名单图床（dfcfw / eastmoney / thsi / 10jqka / sinaimg / twimg 及其子域）、单条最多 `IMAGE_LIMIT_PER_ITEM`（9）张，放进 item 的 `images`。
+- `_add_item()` 把 `images` 放进展示条目；DB 里 `images` 列是 **JSON 数组字符串**（`save_message()` dump、`_rows_to_dicts()` 还原成 list）。老 DB 没有这列，`get_db()` 里 `ALTER TABLE` 补上，老行读出来是 `[]`。
+- 图片本体缓存在 `images/`（`monitor.IMAGES_DIR`），文件名 = URL 的 sha1 + 扩展名，**DB 只存 URL**。`monitor.fetch_image()` 优先存原图、拿不到再退回缩略图；单张上限 12 MB，缓存总量超过 1.5 GB 时按 mtime 删到 80%（`trim_image_cache()`，一小时最多扫一次）。
+- `GET /img?u=<url>`（`server._api_image`）：本地有就直接发，没有就现取一张存下来再发，带 `Cache-Control: immutable`。GET 请求带不了 Origin，**唯一防线是 `image_url_ok()` 的域名白名单**，别去掉。
+- `core._img_worker()` 是独立 daemon 线程，`_add_item()` 只把 URL 丢进队列，下载**不阻塞轮询**；连续失败会指数放慢。前端 `ImageStrip` / `Lightbox` 只请求 `/img?u=`，不直连图床，断网也能看已缓存的图。
+- 历史消息不回填图片（老 DB 里没存 URL）；`images/` 目录可以随时整个删掉，下次看图会重新下载。
+- 推特/微博下线中，恢复时在 `parse_tweets` / `parse_weibo` 里补 `images` 字段即可。
 
 ---
 
@@ -186,13 +210,15 @@ def _emit(self, state, skey, name, items, db):
 | 线程 | 职责 | 约束 |
 |---|---|---|
 | 后台轮询线程（单条，`_run_loop`） | 抓取所有来源、去重、入列、写库、弹通知、广播、写 `state.json` | 独占**写**连接 |
-| HTTP handler 线程（每请求一条，`ThreadingHTTPServer`） | 提供 JSON / 静态文件 | **不碰 SQLite**（例外：`load_older` / `search` / `db_count` 各开临时短连接，用完即关） |
+| HTTP handler 线程（每请求一条，`ThreadingHTTPServer`） | 提供 JSON / 静态文件 / 配图（`/img`） | **不碰 SQLite**（例外：`load_older` / `search` / `db_count` 各开临时短连接，用完即关）；`/img` 可能同步下载一张图（最长 15 秒超时），只影响自己这条请求 |
 | SSE handler 线程（每连接一条，长驻） | `subscribe()` 一个队列 → 写 `event:` 帧 | 断开时必须 `unsubscribe()` + `close_connection = True` |
+| 配图预取线程（单条，`_img_worker`） | 消费 `_img_queue` 里的图片 URL，下载到 `images/` | **不碰 SQLite、不碰 `core.items`**，不用锁；队列满 1000 条就丢 |
 | tkinter 主线程 | 消费队列 + 渲染 | **所有 tkinter 调用必须在主线程** |
 
 - `core.items` 会被后台线程追加/裁剪（`MAX_ROWS = 1000`），**任何线程读它都要拿 `core.lock` 拷一份**（`snapshot()` / `app.py._rebuild()` 都这么做）。
 - 后台线程处理完每个来源后有 `random.uniform(2, 4)` 秒的随机等待，用来降低被限流风险；轮询周期间隔 `poll_interval_seconds`。
 - 推特/微博有**各自独立的慢节奏**（`twitter_poll_interval_seconds` / `weibo_poll_interval_seconds`，刻意更慢以降低风控封号风险），用 `first_cycle or time.time() - self._last_tw >= tw_interval` 判断；追加检查是第三个独立节奏。
+- 配图下载是第四个独立节奏（`_img_worker`），和轮询、追加检查都无关：图床慢/被墙只拖慢图片，不会卡住抓动态；连续失败会指数放慢到约 20 秒一张。
 
 ### 6.2 `start()` 的启停竞态修复（别退化）
 
@@ -248,6 +274,7 @@ my_stop = self.stop_event                # 新线程只认这个局部引用
 | GET | `/api/search?q=&limit=100` | 全库 LIKE 检索 `content` / `bar` / `name` |
 | GET | `/api/probe_user?uid=` | 探测 UID 是否真实存在并回显东财昵称（新增用户前用） |
 | GET | `/api/events` | SSE：连上先发一条 `status`，之后转发广播事件，`q.get(timeout=25)` 超时发 `: ping` 保活 |
+| GET | `/img?u=<url>` | 动态配图：本地 `images/` 有就直接发，没有就现取存下来再发；`Cache-Control: immutable`。只放行白名单图床，见 §4.4 |
 | POST | `/api/control` | `start` / `stop` / `clear` / `test_toast` / `quit` |
 | POST | `/api/users` | 旧版配色/静音/查追加保存（按 name 匹配） |
 | POST | `/api/users/manage` | 新版统一管理：`add` / `delete` / `update_all`（含轮询参数、用户 `group`、整张 `groups` 表），前端设置抽屉走这个 |
@@ -348,6 +375,7 @@ React 18 + htm，单文件 `web/app.js`（约 1060 行），所有状态在一�
 9. 深色模式（默认跟随系统）、侧栏可收缩成窄轨、竖屏三档响应式断点、标签页标题未读数
 10. 用户分组：设置抽屉里建组 / 改名 / 排序 / 设组色 / 给用户选组，侧栏按组收纳、可折叠、点组头「只看本组」
 11. 我的评论：同步自己账号的全部历史评论（含回复给谁、被回复的原话），按回复对象筛选、全文搜索
+12. 动态配图：卡片缩略图 + 灯箱大图（多图左右切、`Esc` 关闭），图片由后端缓存到 `images/`、前端只请求本机 `/img`（见 §4.4）
 
 ---
 
@@ -365,9 +393,12 @@ curl 127.0.0.1:17777/api/snapshot
 curl -N 127.0.0.1:17777/api/events      # 应看到首条 status、之后 new、期间 : ping
 # 目录穿越防护：curl 127.0.0.1:17777/assets/../core.py  应为 404 而不是源码
 # Origin 防护：curl -X POST -H 'Origin: http://evil.com' .../api/control -d '{"action":"quit"}'  应 403
+# 配图：snapshot 里带 images 的条目 → curl -o /tmp/a.png '127.0.0.1:17777/img?u=<urlencoded>'
+#       非白名单域名应 403；缺 u 应 400；同一 URL 第二次应命中本地缓存（不再联网）
 ```
 
-- **离线可用是硬性要求**：浏览器 DevTools Network 面板里除 `127.0.0.1` 不该有任何外部请求。
+- **离线可用是硬性要求**：浏览器 DevTools Network 面板里除 `127.0.0.1` 不该有任何外部请求（配图也走本机 `/img`，浏览器不直连图床）。
+- 验证配图界面：`--mock` 自带 5 张现场画的示例图（临时目录，不碰真实 `images/`）；`_RAW` 里有一条 5 图动态，用来试「收起 4 张 + N」、展开和灯箱左右切。
 - ⚠ **后台标签页里 `scroll` 事件、`IntersectionObserver`、`requestAnimationFrame` 都不跑**。用浏览器面板验证滚动相关行为时，页面常常处于 hidden 状态，**要先截一张图让页面变可见**，否则会误判成"没生效"。
 - 验证 `core.py` 的行为（首轮基线 / 去重 / 静音 / 停止）：把 `monitor.collect_items` 换成假函数、`core.random.uniform` 换成常量跳过用户间等待、`subscribe()` 一个队列断言事件序列。
 - 验证旧 tkinter 渲染：monkeypatch 跳过配置和联网，手工灌假数据后截图（`monitor.DB_PATH` / `STATE_PATH` 指向临时文件，**别碰真实 `messages.db`**）。详见 `CLAUDE.md`。
@@ -380,8 +411,9 @@ curl -N 127.0.0.1:17777/api/events      # 应看到首条 status、之后 new、
 `MockCore` 继承 `MonitorCore` **只换掉数据源**，订阅/广播/接口与真的一模一样。这是本项目"可测试性"的全部依托：
 
 - 10 条固定示例（`_RAW`，日期相对"今天"偏移，保证永远有今天/昨天/前天三个分组）
-- 每 `--mock-interval` 秒随机推一条 `new` 事件（文案池 `_NEW_POOL`，含 `$名称(代码)$` 语法用来试行情链接）
-- `_older()` 造假历史（往前 30 天，用固定种子 `Random(42)`），让「加载更早」和全库搜索可以离线验证
+- 每 `--mock-interval` 秒随机推一条 `new` 事件（文案池 `_NEW_POOL`，含 `$名称(代码)$` 语法用来试行情链接；每三条带 1~2 张配图）
+- 配图：`MOCK_IMAGES` 是 5 个假 URL（指向东财图床域名），`MockCore.__init__` 用标准库现场画成 PNG 放进**临时目录**（`monitor.IMAGES_DIR` 指过去），所以 `/img` 走的是真实缓存/白名单路径，但完全离线、不往仓库里塞二进制
+- `_older()` 造假历史（往前 30 天，用固定种子 `Random(42)`，约 15% 带图），让「加载更早」、图片懒加载和全库搜索可以离线验证
 - 覆写 `probe_user` / `manage_config` / `list_users` / `start`，让设置抽屉在演示模式下也能完整走通
 
 ---
@@ -395,9 +427,10 @@ curl -N 127.0.0.1:17777/api/events      # 应看到首条 status、之后 new、
 | 中 | **`app.py` 是冻结的双份代码** | 阶段 7（稳定运行 ≥1 周后删除）一直未做，`requirements.txt` 里的 `sv_ttk` 也因此还挂着。 |
 | 中 | **`/api/users` 已成为遗留接口** | 前端设置抽屉改走 `/api/users/manage` 后，`/api/users` + `core.save_users()` 没有调用方了，但仍保留着（`mock_data.save_users` 也还在）。清理前要确认没有别的调用方。 |
 | 中 | **搜索是 `LIKE '%kw%'` 全表扫描** | 当前 4605 行完全够用，数据量再大（几万行）需要 FTS5 或加索引策略。 |
-| 中 | **未提交的工作区改动** | `web/app.css` + `web/app.js` 有未提交改动：侧栏头像色块方案（窄轨 32px 圆角方块内显示用户名首字，未设色用户走 `default-bg` 灰底；展开态仍是 10px 小色块）——替代了原先"纯色小方块"的做法。 |
 | 中 | **`state.json` 目前同时存着推特/微博/追加的 key** | 下线期间这些 key 不会被更新也不会被清理；重新启用时它们是有效基线（不会重新刷屏），但 `ap:*` 条目意义不大。 |
 | 低 | **`messages.db` 无清理/轮转机制** | 只会增长。4605 行 ≈ 1.6 MB，暂无问题。 |
+| 低 | **历史消息没有配图** | `images` 列是后加的，老记录读出来是 `[]`，只能看到文字。想补只能把对应 key 从 `state.json` 删掉让它重新抓一遍（会重复入列/弹通知），或者接受"只有新动态有图"。 |
+| 低 | **配图缓存会占磁盘** | 原图一张约 100~500 KB；超过 1.5 GB 会按最久没访问的删到 80%，`images/` 也可以随时整个删掉（不影响 DB）。 |
 | 低 | **未做的 v2 P2** | 多渠道手机推送（Bark/飞书/企业微信，统一收进 `core._handle_new`）、Stage 7 清理。详见 [`docs/v2-design.md`](v2-design.md)。 |
 | 低 | **`web/app.js` 单文件 1000+ 行** | 零构建约束下的取舍，短期不建议拆（拆了要么上构建，要么自己写模块加载）。 |
 
