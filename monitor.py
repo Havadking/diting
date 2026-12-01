@@ -397,7 +397,7 @@ def make_link(code, post_id):
 # 各来源的列表接口直接给图片地址（不用为配图多发一次请求）：
 #   股吧发帖 post_pic_url（/size500/ 缩略图，去掉这一段就是原图）、source_post_pic_url（转发的原帖配图）
 #   股吧评论 reply_picture（单张 URL）、source_reply_picture（被回复评论的配图）
-#   同花顺  image.urls
+#   同花顺  image.urls、share.display_info.images（原图认证/实盘卡片）
 # 推特/微博下线中，恢复时在 parse_tweets / parse_weibo 里补 images 字段即可。
 IMG_SRC_RE = re.compile(r"""<img[^>]+(?:data-)?src=["']([^"']+)["']""", re.I)
 
@@ -838,6 +838,26 @@ def ths_text(s):
     return html_to_text(s)
 
 
+def _ths_share_images(share):
+    """同花顺「原图未经编辑」等分享卡片（share_type=7）不走 image.urls，图放在 share.display_info 里。
+    只收 display_info.images 和主图 display_info.image，跳过角标 corner_mark_logo 与夜间副本 image_night。"""
+    if not isinstance(share, dict):
+        return []
+    info = share.get("display_info")
+    if not isinstance(info, dict):
+        return []
+    urls = []
+    for item in info.get("images") or []:
+        if isinstance(item, dict):
+            if item.get("url"):
+                urls.append(item["url"])
+        elif item:
+            urls.append(item)
+    if info.get("image"):
+        urls.append(info["image"])
+    return urls
+
+
 def parse_ths(uid):
     """抓同花顺社区某用户最近 10 条发帖，归一化成统一 item。"""
     data = _ths_request(THS_LIST_API, {"user_id": int(uid)})
@@ -849,7 +869,7 @@ def parse_ths(uid):
             continue
         text = ths_text((c.get("abstract") or {}).get("content") or "")
         title = ths_text((c.get("title") or {}).get("content") or "") if isinstance(c.get("title"), dict) else ""
-        pics = pick_images((c.get("image") or {}).get("urls"))
+        pics = pick_images((c.get("image") or {}).get("urls"), _ths_share_images(c.get("share")))
         stocks = [t.get("name") for t in (c.get("tag") or {}).get("tags") or []
                   if t.get("type") == "stock" and t.get("name")]
         items.append({
@@ -889,7 +909,9 @@ def complete_ths_truncated(items, seen_keys, on_error=None):
             full = ths_text(post.get("content") or "")
             if len(full) > len(body):
                 it["content"] = full
-                it["images"] = pick_images(it.get("images"), html_images(post.get("content")))
+                att_share = (post.get("ext") or {}).get("att_share")
+                it["images"] = pick_images(it.get("images"), html_images(post.get("content")),
+                                           _ths_share_images(att_share))
         except Exception as e:
             if on_error:
                 on_error(it, e)
