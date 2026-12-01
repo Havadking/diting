@@ -425,8 +425,10 @@
     const { ctx, body } = useMemo(() => splitCtx(it), [it]);
     const cls = ["card", open && "open", isNew && "new", it.kind === "追加" && "append"].filter(Boolean).join(" ");
     const style = color ? { "--uc": color } : undefined;
+    const hasQuoteImgs = !!(it.quote_images && it.quote_images.length);
+    const hasQuote = !!(it.quote_text || hasQuoteImgs);
     const titleTip = !open ? `${it.name} [${it.kind}] ${it.bar && it.bar !== "—" ? "· " + it.bar : ""}: ${it.content || ""}`
-                              + (it.quote_text ? `\n↳ 回复 ${it.quote_user || "股友"}：${it.quote_text}` : "") : undefined;
+                              + (hasQuote ? `\n↳ 回复 ${it.quote_user || "股友"}：${it.quote_text || ""}${hasQuoteImgs ? (it.quote_text ? " [图]" : "[图]") : ""}` : "") : undefined;
     // 纯配图动态的正文是占位符（后端写 "(图片)"），有图就别再显示这句
     const bodyText = it.images && it.images.length && (body === "(无正文)" || body === "(图片)") ? "" : body;
 
@@ -442,8 +444,8 @@
     // 紧凑模式收起时是两行：上行元信息（上下文挤进 head、「评论」字样 pill 已经表达就省掉），下行正文
     const inlineCtx = dense && !open;
     const ctxEl = ctx && (inlineCtx
-      ? html`<span class="ctx">${ctx.label !== "评论" && ctx.label + " "}${ctx.title && html`<b>《${renderRichContent(ctx.title, kw, stockDict, stockRegex)}》</b>`}${it.quote_text && html`<span class="ctx-more"> · 回复 ${it.quote_user || "股友"}</span>`}</span>`
-      : html`<div class="ctx">${ctx.label}${ctx.title && html`<b>《${renderRichContent(ctx.title, kw, stockDict, stockRegex)}》</b>`}${it.quote_text && html`<span class="ctx-more">· 回复 ${it.quote_user || "股友"}</span>`}</div>`);
+      ? html`<span class="ctx">${ctx.label !== "评论" && ctx.label + " "}${ctx.title && html`<b>《${renderRichContent(ctx.title, kw, stockDict, stockRegex)}》</b>`}${hasQuote && html`<span class="ctx-more"> · 回复 ${it.quote_user || "股友"}${hasQuoteImgs && " [图]"}</span>`}</span>`
+      : html`<div class="ctx">${ctx.label}${ctx.title && html`<b>《${renderRichContent(ctx.title, kw, stockDict, stockRegex)}》</b>`}${hasQuote && html`<span class="ctx-more">· 回复 ${it.quote_user || "股友"}${hasQuoteImgs && " [图]"}</span>`}</div>`);
 
     return html`
       <div class=${cls} style=${style} tabIndex="0" onClick=${onToggle} data-key=${it.key} title=${titleTip}
@@ -462,9 +464,10 @@
             <time class="t" dateTime=${it.time}>${it.time.slice(11, 16)}</time>
           </div>
           ${!inlineCtx && ctxEl}
-          ${open && it.quote_text && html`
+          ${open && hasQuote && html`
             <blockquote class="quote" title="被回复的评论">
-              <span class="qwho">${it.quote_user || "股友"}：</span>${renderRichContent(it.quote_text, kw, stockDict, stockRegex)}
+              <span class="qwho">${it.quote_user || "股友"}：</span>${it.quote_text && renderRichContent(it.quote_text, kw, stockDict, stockRegex)}
+              <${ImageStrip} images=${it.quote_images} open=${open} onOpen=${onOpenImage}/>
             </blockquote>`}
           <div class="txt">${renderRichContent(bodyText, kw, stockDict, stockRegex)}</div>
           <${ImageStrip} images=${it.images} open=${open} onOpen=${onOpenImage}/>

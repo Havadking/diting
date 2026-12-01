@@ -410,6 +410,8 @@
     background: var(--bg); color: var(--ink-2); font-size: 13px; line-height: 1.55;
   }
   .card .quote .qwho { color: var(--ink); font-weight: 500; margin-right: 2px; }
+  .card.open .quote .imgs { margin-top: 5px; }
+  .card.open .quote .imgs .im img { max-height: 150px; max-width: min(100%, 240px); }
   .card .foot { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--ink-3); }
   .card .foot a { color: var(--accent); text-decoration: none; }
   .card .foot a:hover { text-decoration: underline; }

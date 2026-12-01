@@ -1116,6 +1116,7 @@ class MonitorCore:
             self.item_keys.add(it["key"])
             raw = (it["content"] or it["title"] or "").strip()
             images = [u for u in (it.get("images") or []) if u][:monitor.IMAGE_LIMIT_PER_ITEM]
+            quote_images = [u for u in (it.get("quote_images") or []) if u][:monitor.IMAGE_LIMIT_PER_ITEM]
             # 纯配图、没有正文的动态别显示成「(无正文)」，前端看到 images 会隐藏这句占位
             blank = "(图片)" if images else "(无正文)"
             if it["kind"] == "评论" and it["ctx_text"]:
@@ -1134,11 +1135,12 @@ class MonitorCore:
                 "icon": it.get("icon") or "",
                 "time": it["time"] or "", "bar": it["bar"] or "—",
                 "content": content, "link": it["link"],
-                # 股吧「回复评论」时被回复的那条评论，卡片展开后显示；其它来源为空串
+                # 股吧「回复评论」时被回复的那条评论，卡片展开后显示；其它来源为空串/空列表
                 "quote_user": (it.get("quote_user") or "").strip(),
                 "quote_text": " ".join((it.get("quote_text") or "").split()),
                 # 配图 URL 列表（远程地址），前端统一走本机 /img 接口看，图片本体缓存在 images/
                 "images": images,
+                "quote_images": quote_images,
             }
             self.items.append(entry)
             if len(self.items) > MAX_ROWS:
@@ -1151,5 +1153,5 @@ class MonitorCore:
                 monitor.save_message(db, entry)
             except Exception:
                 pass
-        self._prefetch_images(images)
+        self._prefetch_images(images + quote_images)
         return entry

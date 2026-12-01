@@ -106,10 +106,10 @@ def save_state(state):
 # ---------- 消息持久化(SQLite) ----------
 # 只存 app.py 渲染用的「成品」字段(标题/来源等已经拼进 content 里了)，方便原样取出来重新显示。
 # 只在主线程用(app.py 只从 _add_item 里写、从启动流程里读)，故意不开 check_same_thread=False。
-# 读出来直接塞进列表的展示字段。quote_user/quote_text 是「被回复的那条评论」（只有股吧"回复评论"才有），后加的列，
-# 老库靠 get_db() 里的 ALTER TABLE 补上，读出来是 None 时统一转成空串。
-# images 是配图 URL 的 JSON 数组（本地文件名由 URL 算出来，不在库里存）；老行读出来是空串，统一转成 []。
-MESSAGE_COLS = ["key", "name", "kind", "icon", "time", "bar", "content", "link", "quote_user", "quote_text", "images"]
+# 读出来直接塞进列表的展示字段。quote_user/quote_text/quote_images 是「被回复的那条评论」（只有股吧"回复评论"才有），后加的列，
+# 老库靠 get_db() 里的 ALTER TABLE 补上，读出来是 None 时统一转成空串/空列表。
+# images/quote_images 是配图 URL 的 JSON 数组（本地文件名由 URL 算出来，不在库里存）；老行读出来是空串，统一转成 []。
+MESSAGE_COLS = ["key", "name", "kind", "icon", "time", "bar", "content", "link", "quote_user", "quote_text", "images", "quote_images"]
 _SELECT_COLS = ", ".join(MESSAGE_COLS)
 
 
@@ -128,7 +128,7 @@ def get_db():
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(time)")
     have = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
-    for col in ("quote_user", "quote_text", "images"):
+    for col in ("quote_user", "quote_text", "images", "quote_images"):
         if col not in have:
             conn.execute("ALTER TABLE messages ADD COLUMN %s TEXT" % col)
     # AI 日报缓存：同一个人同一天只花一次钱；item_count 记生成时喂了多少条，前端据此提示"又有新动态，要不要重新生成"
@@ -255,11 +255,12 @@ def save_my_meta(conn, meta):
 
 
 def _rows_to_dicts(cur):
-    """把查询结果转成展示条目。images 在库里是 JSON 字符串，这里统一还原成列表。"""
+    """把查询结果转成展示条目。images/quote_images 在库里是 JSON 字符串，这里统一还原成列表。"""
     rows = []
     for r in cur.fetchall():
         d = {k: (v if v is not None else "") for k, v in zip(MESSAGE_COLS, r)}
         d["images"] = parse_images(d.get("images"))
+        d["quote_images"] = parse_images(d.get("quote_images"))
         rows.append(d)
     return rows
 
@@ -281,12 +282,13 @@ def parse_images(value):
 def save_message(conn, entry):
     """entry 是 app.py self.items 里那种已经处理好的 dict(key/name/kind/icon/time/bar/content/link)。"""
     conn.execute(
-        "INSERT OR IGNORE INTO messages (key, name, kind, icon, time, bar, content, link, quote_user, quote_text, images, saved_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO messages (key, name, kind, icon, time, bar, content, link, quote_user, quote_text, images, quote_images, saved_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (entry["key"], entry["name"], entry["kind"], entry.get("icon", ""), entry["time"],
          entry.get("bar", ""), entry.get("content", ""), entry.get("link", ""),
          entry.get("quote_user", ""), entry.get("quote_text", ""),
          json.dumps(entry.get("images") or [], ensure_ascii=False),
+         json.dumps(entry.get("quote_images") or [], ensure_ascii=False),
          datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     conn.commit()
 
@@ -599,6 +601,7 @@ def parse_replies(uid, page=1):
         # source_post_* 仍是所在的帖子。直接评论帖子时 source_reply_id 为 0、source_reply_text 为空。
         to_user = r.get("source_reply_user_nickname") or r.get("source_post_user_nickname") or ""
         quote_text = (r.get("source_reply_text") or "").strip() if r.get("source_reply_id") else ""
+        quote_images = pick_images(r.get("source_reply_picture")) if r.get("source_reply_id") else []
         items.append({
             "key": "R" + rid,
             "kind": "评论",
@@ -610,10 +613,11 @@ def parse_replies(uid, page=1):
             "ctx_user": to_user,
             "ctx_text": (r.get("source_post_title") or "").strip(),
             "link": make_link(code, src_post),
-            "quote_user": (r.get("source_reply_user_nickname") or "").strip() if quote_text else "",
+            "quote_user": (r.get("source_reply_user_nickname") or "").strip() if (quote_text or quote_images) else "",
             "quote_text": quote_text,
-            # 评论也能带图：reply_picture 是自己配的图，source_reply_picture 是被回复那条评论的图
-            "images": pick_images(r.get("reply_picture"), r.get("source_reply_picture")),
+            # 评论自己的配图放 images；被回复那条评论的图放 quote_images，前端渲染在引用块里避免混淆
+            "images": pick_images(r.get("reply_picture")),
+            "quote_images": quote_images,
         })
     return items
 
