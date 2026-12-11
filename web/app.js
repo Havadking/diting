@@ -107,6 +107,62 @@
     } catch (e) {}
   }
 
+  // 语音播报：使用浏览器内置 SpeechSynthesis（离线、零外部请求），自动挑选中文音色
+  let zhVoice = null;
+  function pickZhVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    const vs = window.speechSynthesis.getVoices() || [];
+    zhVoice = vs.find(v => /^zh[-_]CN$/i.test(v.lang) && v.localService)
+           || vs.find(v => /^zh[-_]CN$/i.test(v.lang))
+           || vs.find(v => /^zh/i.test(v.lang))
+           || null;
+    return zhVoice;
+  }
+  if ("speechSynthesis" in window) {
+    pickZhVoice();
+    if (window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener("voiceschanged", pickZhVoice);
+    } else {
+      window.speechSynthesis.onvoiceschanged = pickZhVoice;
+    }
+  }
+  function stopSpeech() {
+    try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  function speakText(text, { volume = 0.8, rate = 1.0, interrupt = false } = {}) {
+    try {
+      if (!("speechSynthesis" in window) || !text) return false;
+      const vol = Math.max(0, Math.min(1, volume));
+      if (!vol) return false;
+      if (interrupt) window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = "zh-CN";
+      const v = zhVoice || pickZhVoice();
+      if (v) utt.voice = v;
+      utt.volume = vol;
+      utt.rate = Math.max(0.5, Math.min(2, rate || 1.0));
+      window.speechSynthesis.speak(utt);
+      return true;
+    } catch (e) { return false; }
+  }
+  function formatEntrySpeech(it) {
+    const { body } = splitCtx(it);
+    let clean = String(body || "")
+      .replace(/\$([^\$\r\n\(\)]+?)\((?:[A-Za-z]{2})?\d{6}\)\$/g, "$1")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean || clean === "(无正文)" || clean === "(图片)") {
+      const n = (it.images && it.images.length) || 0;
+      clean = n > 1 ? `发了${n}张图片` : n === 1 ? "发了一张图片" : "有一条新动态";
+    } else if (clean.length > 180) {
+      clean = clean.slice(0, 180) + "……";
+    }
+    const bar = it.bar && it.bar !== "—" ? it.bar.replace(/吧$/, "") : "";
+    const prefix = `${it.name || ""}${it.kind || "动态"}${bar ? "，" + bar : ""}`;
+    return `${prefix}：${clean}`;
+  }
+
   function highlight(text, kw) {
     if (!kw || !text) return text;
     const str = String(text);
@@ -522,7 +578,7 @@
     return msg ? html`<div class=${"toast" + (msg.kind === "error" ? " error" : "")} role="status">${msg.text}</div>` : null;
   }
 
-  function Drawer({ users, groups, config, sound, onToggleSound, soundName, onSoundName, soundVol, onSoundVol, onClose, onSaved, toast }) {
+  function Drawer({ users, groups, config, sound, onToggleSound, soundName, onSoundName, soundVol, onSoundVol, ttsRate, onTtsRate, onClose, onSaved, toast }) {
     // 抽屉里编辑的是用户自己选的色（own_color），不是含组色的生效色；生效色只用来预览
     const fromUsers = us => Object.fromEntries(us.map(u => [String(u.uid), { ...u, color: u.own_color || null }]));
     const [pend, setPend] = useState(() => fromUsers(users));
@@ -646,6 +702,7 @@
             group: u.group || null,
             mute: !!u.mute,
             hidden: !!u.hidden,
+            tts: !!u.tts,
             check_appends: !!u.check_appends,
             sound: u.sound || null
           })),
@@ -669,7 +726,7 @@
         <header>
           <div>
             <h3>用户设置与参数</h3>
-            <p>增删监控 · 分组 · 配色 · 静音 · 查追加 · 轮询周期</p>
+            <p>增删监控 · 分组 · 配色 · 静音 · 语音播报 · 查追加 · 轮询周期</p>
           </div>
           <span class="spacer"/>
           <button class="btn quiet" onClick=${onClose}>关闭</button>
@@ -762,6 +819,15 @@
                   <label class=${"tg" + (p.mute ? " on" : "")} onClick=${() => upd(uidStr, { mute: !p.mute })}><i/>静音</label>
                   <label class=${"tg" + (p.hidden ? " on" : "")} title="照常抓取入库，但「全部」和分组里不显示、不提醒；侧栏单独点他仍可查看"
                          onClick=${() => upd(uidStr, { hidden: !p.hidden })}><i/>隐藏</label>
+                  <label class=${"tg" + (p.tts ? " on" : "") + (p.mute || p.hidden ? " dim" : "")}
+                         title=${p.mute || p.hidden ? "已静音/隐藏，不会播报" : "收到该用户新消息时语音播报"}
+                         onClick=${() => {
+                           const next = !p.tts;
+                           upd(uidStr, { tts: next });
+                           if (next && !p.mute && !p.hidden) {
+                             speakText(`已开启，${p.name || u.name}语音播报`, { volume: soundVol / 100, rate: ttsRate, interrupt: true });
+                           }
+                         }}><i/>语音播报</label>
                   ${u.check_appends !== null && u.check_appends !== undefined && html`
                     <label class=${"tg" + (p.check_appends ? " on" : "")} onClick=${() => upd(uidStr, { check_appends: !p.check_appends })}><i/>查追加</label>`}
                   <button class="btn-del" title="取消关注该用户" onClick=${() => delUser(u)}>${I.trash}</button>
@@ -797,6 +863,18 @@
                      onChange=${e => playSound(soundName, Number(e.target.value) / 100)}/>
               <b>${soundVol}%</b>
             </label>
+            <label class="vol">语速:
+              <input type="range" min="0.8" max="1.6" step="0.1" value=${ttsRate}
+                     onInput=${e => onTtsRate(Number(e.target.value))}
+                     onChange=${e => speakText("语音播报测试", { volume: soundVol / 100, rate: Number(e.target.value), interrupt: true })}/>
+              <b>${Number(ttsRate).toFixed(1)}x</b>
+            </label>
+            <button class="btn quiet" style=${{ padding: "3px 10px", fontSize: "12px" }}
+                    onClick=${() => {
+                      if (!speakText("语音播报测试，当前语速正常", { volume: soundVol / 100, rate: ttsRate, interrupt: true })) {
+                        toast("当前浏览器不支持语音播报或音量为 0", "error");
+                      }
+                    }}>试听语音</button>
           </div>
           <p class="hint">声音只在页面处于后台或窗口没焦点时响；用户行里可单独指定提示音，「默认音」即跟随上面的设置。默认音和音量只存在本浏览器，每位用户的提示音随「保存设置」写进配置。</p>
         </div>
@@ -1386,13 +1464,16 @@
 
     const [sound, setSound] = useState(() => store.get("diting.sound", true));
     useEffect(() => store.set("diting.sound", sound), [sound]);
-    const toggleSound = () => setSound(s => !s);
+    const updateSound = on => { if (!on) stopSpeech(); setSound(on); };
+    const toggleSound = () => setSound(s => { if (s) stopSpeech(); return !s; });
     const soundRef = useRef(sound); soundRef.current = sound;
     const [soundName, setSoundName] = useState(() => { const v = store.get("diting.soundName", "ding"); return SOUND_IDS.includes(v) ? v : "ding"; });
     useEffect(() => store.set("diting.soundName", soundName), [soundName]);
     const [soundVol, setSoundVol] = useState(() => { const v = Number(store.get("diting.soundVol", 80)); return v >= 0 && v <= 100 ? v : 80; });
     useEffect(() => store.set("diting.soundVol", soundVol), [soundVol]);
-    const soundPrefRef = useRef(null); soundPrefRef.current = { name: soundName, vol: soundVol };
+    const [ttsRate, setTtsRate] = useState(() => { const v = Number(store.get("diting.ttsRate", 1.0)); return v >= 0.8 && v <= 1.6 ? v : 1.0; });
+    useEffect(() => store.set("diting.ttsRate", ttsRate), [ttsRate]);
+    const soundPrefRef = useRef(null); soundPrefRef.current = { name: soundName, vol: soundVol, ttsRate };
     const usersRef = useRef(s.users); usersRef.current = s.users;
 
     const lastSeenKeyRef = useRef(null);
@@ -1579,17 +1660,32 @@
         setPendingBelow(n => n + visibleCount);
       }
       if (soundRef.current) {
+        const users = usersRef.current || [];
+        const pref = soundPrefRef.current;
+        const ttsEntries = fresh.filter(e => {
+          const u = users.find(x => x.name === e.name);
+          return u && u.tts && !u.mute && !u.hidden;
+        });
+        if (ttsEntries.length) {
+          if (ttsEntries.length > 3) {
+            const last = ttsEntries[ttsEntries.length - 1];
+            speakText(`收到${ttsEntries.length}条语音播报消息，最新一条：${formatEntrySpeech(last)}`,
+                      { volume: pref.vol / 100, rate: pref.ttsRate });
+          } else {
+            for (const e of ttsEntries) {
+              speakText(formatEntrySpeech(e), { volume: pref.vol / 100, rate: pref.ttsRate });
+            }
+          }
+        }
         const isBackground = document.visibilityState !== "visible" || !document.hasFocus();
         if (isBackground) {
-          const users = usersRef.current || [];
-          // 一批里只响一声：取第一条没被静音/隐藏的动态，用它作者自己的提示音（没设就用默认音）
+          // 一批里只响一声：取第一条没被静音/隐藏且未开启语音播报的动态，用它作者自己的提示音（没设就用默认音）
           let audible = null;
           for (const e of fresh) {
             const u = users.find(x => x.name === e.name);
-            if (!u || !(u.mute || u.hidden)) { audible = u || {}; break; }
+            if (!u || (!(u.mute || u.hidden) && !u.tts)) { audible = u || {}; break; }
           }
           if (audible) {
-            const pref = soundPrefRef.current;
             playSound(audible.sound || pref.name, pref.vol / 100);
           }
         }
@@ -1696,7 +1792,7 @@
         <span class=${"sw" + (!u.color ? " default-bg" : "")} style=${{ background: u.color || "var(--line-strong)" }}>
           ${userInitial(u.name)}
         </span>
-        <span class="nm"><span>${u.name}</span>${u.hidden ? I.eyeOff : u.mute && I.mute}${u.check_appends && html`<span class="tag-mini">追加</span>`}</span>
+        <span class="nm"><span>${u.name}</span>${u.hidden ? I.eyeOff : u.mute && I.mute}${u.tts && !u.mute && !u.hidden && html`<span class="tag-mini">语音</span>`}${u.check_appends && html`<span class="tag-mini">追加</span>`}</span>
         <span class="cnt">${todayCount.m[u.name] || 0}</span>
       </button>`;
 
@@ -1891,7 +1987,7 @@
             </button>`}
         </main>
 
-        ${drawer && html`<${Drawer} users=${s.users} groups=${s.groups} config=${s.config} sound=${sound} onToggleSound=${setSound} soundName=${soundName} onSoundName=${setSoundName} soundVol=${soundVol} onSoundVol=${setSoundVol} onClose=${() => setDrawer(false)} onSaved=${() => fetchSnapshot(dispatch).catch(() => {})} toast=${toast}/>`}
+        ${drawer && html`<${Drawer} users=${s.users} groups=${s.groups} config=${s.config} sound=${sound} onToggleSound=${updateSound} soundName=${soundName} onSoundName=${setSoundName} soundVol=${soundVol} onSoundVol=${setSoundVol} ttsRate=${ttsRate} onTtsRate=${setTtsRate} onClose=${() => setDrawer(false)} onSaved=${() => fetchSnapshot(dispatch).catch(() => {})} toast=${toast}/>`}
         ${aiDrawer && html`<${AiDrawer} onClose=${() => setAiDrawer(false)} toast=${toast} onSaved=${() => setAiVersion(v => v + 1)}/>`}
         <${Toast} msg=${msg}/>
         ${lightbox && html`<${Lightbox} state=${lightbox} onClose=${() => setLightbox(null)}

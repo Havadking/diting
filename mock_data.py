@@ -363,6 +363,7 @@ class MockCore(core.MonitorCore):
             if u.get("color"): new_u["color"] = u["color"]
             if u.get("mute"): new_u["mute"] = True
             if u.get("hidden"): new_u["hidden"] = True
+            if u.get("tts"): new_u["tts"] = True
             if u.get("check_appends"): new_u["check_appends"] = True
             if (u.get("group") or "").strip(): new_u["group"] = u["group"].strip()
             USERS.append(new_u)
@@ -391,6 +392,9 @@ class MockCore(core.MonitorCore):
                 if "sound" in p:
                     if core._clean_sound(p.get("sound")): u["sound"] = core._clean_sound(p.get("sound"))
                     else: u.pop("sound", None)
+                if "tts" in p:
+                    if p.get("tts"): u["tts"] = True
+                    else: u.pop("tts", None)
                 if p.get("check_appends") and u.get("source") != "ths": u["check_appends"] = True
                 else: u.pop("check_appends", None)
             if isinstance(body.get("groups"), list):
@@ -423,6 +427,7 @@ class MockCore(core.MonitorCore):
                  "own_color": u.get("color") or None,
                  "group": u.get("group") or None,
                  "mute": bool(u.get("mute")), "hidden": bool(u.get("hidden")), "sound": u.get("sound") or None,
+                 "tts": bool(u.get("tts")),
                  "source": u.get("source", "guba"),
                  "check_appends": None if u.get("source") == "ths" else bool(u.get("check_appends"))}
                 for u in USERS]

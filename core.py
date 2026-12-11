@@ -599,6 +599,11 @@ class MonitorCore:
                         u["hidden"] = True
                     else:
                         u.pop("hidden", None)
+                if "tts" in p:  # 语音播报：收到该用户新动态时在网页端朗读
+                    if p.get("tts"):
+                        u["tts"] = True
+                    else:
+                        u.pop("tts", None)
                 if i == 0:  # 「查追加」是股吧特有的
                     if p.get("check_appends"):
                         u["check_appends"] = True
@@ -642,6 +647,8 @@ class MonitorCore:
                 new_user["mute"] = True
             if u.get("hidden"):
                 new_user["hidden"] = True
+            if u.get("tts"):
+                new_user["tts"] = True
             if u.get("check_appends") and not ths:  # 「查追加」是股吧特有的
                 new_user["check_appends"] = True
             if (u.get("group") or "").strip():
@@ -700,6 +707,11 @@ class MonitorCore:
                             u["sound"] = snd
                         else:
                             u.pop("sound", None)
+                    if "tts" in p:  # 语音播报：收到该用户新动态时在网页端朗读
+                        if p.get("tts"):
+                            u["tts"] = True
+                        else:
+                            u.pop("tts", None)
                     if i == 0:
                         if p.get("check_appends"):
                             u["check_appends"] = True
@@ -815,6 +827,7 @@ class MonitorCore:
                             "mute": bool(u.get("mute")),
                             "hidden": bool(u.get("hidden")),
                             "sound": u.get("sound") or None,
+                            "tts": bool(u.get("tts")),
                             "check_appends": bool(u.get("check_appends")) if src == "guba" else None})
         return out
 
