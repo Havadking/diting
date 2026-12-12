@@ -12,8 +12,12 @@ tkinter 版 (app.py) 和网页版 (server.py) 都只是它的一层壳：订阅�
 拿到 ("history"|"new"|"status"|"cleared", payload) 后自己决定怎么渲染。
 本文件里**不能** import tkinter。
 """
+import json
 import queue
 import random
+import re
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -78,6 +82,54 @@ def _clean_sound(v):
     return v if v.isascii() and v.isalpha() and len(v) <= 20 else ""
 
 
+_TTS_CTX_RE = re.compile(r"^\[(?:评论|转发自|转推自)[^\]]*\]\s*")
+_TTS_STOCK_RE = re.compile(r"\$([^\$\r\n\(\)]+?)\((?:[A-Za-z]{2})?\d{6}\)\$")
+_TTS_URL_RE = re.compile(r"https?://\S+")
+_TTS_EMOJI_RE = re.compile(r"\[([^\[\]]{1,6})\]")
+
+_TTS_PS_SCRIPT = r"""
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'zh-CN*' } | Select-Object -First 1
+if (-not $v) { $v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1 }
+if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  if ($line -eq '') { continue }
+  try {
+    $obj = $line | ConvertFrom-Json
+    $s.Rate = [Math]::Max(-10, [Math]::Min(10, [int]$obj.rate))
+    $s.Volume = [Math]::Max(0, [Math]::Min(100, [int]$obj.vol))
+    $s.Speak([string]$obj.text)
+  } catch {}
+}
+"""
+
+
+def format_speech_text(entry):
+    """把展示条目清洗成适合语音播报的简短中文句子。"""
+    raw = str(entry.get("content") or "")
+    body = _TTS_CTX_RE.sub("", raw, count=1)
+    body = _TTS_STOCK_RE.sub(r"\1 ", body)
+    body = _TTS_URL_RE.sub("", body)
+    body = _TTS_EMOJI_RE.sub(r"\1 ", body)
+    body = " ".join(body.split()).strip()
+    if not body or body in ("(无正文)", "(图片)"):
+        n = len(entry.get("images") or [])
+        body = ("发了%d张图片" % n) if n > 1 else ("发了一张图片" if n == 1 else "有一条新动态")
+    elif len(body) > 180:
+        body = body[:180] + "……"
+    bar = (entry.get("bar") or "").strip()
+    if bar == "—":
+        bar = ""
+    elif bar.endswith("吧") and len(bar) > 1:
+        bar = bar[:-1]
+    name = (entry.get("name") or "").strip()
+    kind = (entry.get("kind") or "动态").strip()
+    prefix = "%s%s%s" % (name, kind, ("，" + bar) if bar else "")
+    return "%s：%s" % (prefix, body)
+
+
 class MonitorCore:
     def __init__(self):
         self.worker = None
@@ -104,6 +156,7 @@ class MonitorCore:
         self._append_watch = {}
         self._init_my_sync()
         self._init_image_cache()
+        self._init_tts()
         self.refresh_config_maps()
         self._load_history_from_db()
         if not HAS_TOAST:
@@ -265,6 +318,114 @@ class MonitorCore:
     def test_toast(self):
         toast("🔔 测试通知", "看到这条说明系统通知正常。", "https://guba.eastmoney.com/")
         self.set_status("已发送测试通知，看右下角。")
+
+    # ---------- 语音播报（Windows 原生 System.Speech，后台/切页/锁屏不受浏览器自动播放限制） ----------
+    def _init_tts(self):
+        self._tts_queue = queue.Queue(maxsize=30)
+        self._tts_lock = threading.Lock()
+        self._tts_proc = None
+        self.tts_users = set()
+        self.tts_rate = 1.0
+        self.tts_volume = 80
+        if sys.platform == "win32":
+            threading.Thread(target=self._tts_worker, daemon=True).start()
+
+    def _spawn_tts_proc(self):
+        return subprocess.Popen(
+            ["powershell", "-NoProfile", "-Command", _TTS_PS_SCRIPT],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            **monitor._no_window_kwargs()
+        )
+
+    def _tts_worker(self):
+        while True:
+            text, rate, vol = self._tts_queue.get()
+            if not text or vol <= 0:
+                continue
+            sapi_rate = max(-10, min(10, int(round((float(rate) - 1.0) * 5))))
+            payload = (json.dumps({"text": text, "rate": sapi_rate, "vol": int(vol)},
+                                  ensure_ascii=False) + "\n").encode("utf-8")
+            for _ in range(2):
+                with self._tts_lock:
+                    proc = self._tts_proc
+                    if proc is None or proc.poll() is not None:
+                        try:
+                            proc = self._spawn_tts_proc()
+                            self._tts_proc = proc
+                        except Exception:
+                            proc = None
+                            break
+                try:
+                    proc.stdin.write(payload)
+                    proc.stdin.flush()
+                    break
+                except Exception:
+                    with self._tts_lock:
+                        if self._tts_proc is proc:
+                            self._tts_proc = None
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+
+    def speak(self, text, rate=None, volume=None, interrupt=False):
+        if sys.platform != "win32":
+            return False
+        text = (text or "").strip()
+        if not text:
+            return False
+        vol = self.tts_volume if volume is None else max(0, min(100, int(volume)))
+        if vol <= 0:
+            return False
+        rt = self.tts_rate if rate is None else max(0.8, min(1.6, float(rate)))
+        if interrupt:
+            self.stop_tts()
+        q = getattr(self, "_tts_queue", None)
+        if not q:
+            return False
+        try:
+            q.put_nowait((text, rt, vol))
+        except queue.Full:
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                q.put_nowait((text, rt, vol))
+            except queue.Full:
+                return False
+        return True
+
+    def stop_tts(self):
+        q = getattr(self, "_tts_queue", None)
+        if q:
+            while True:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
+        lock = getattr(self, "_tts_lock", None)
+        if lock:
+            with lock:
+                proc = self._tts_proc
+                self._tts_proc = None
+            if proc is not None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+
+    def test_tts(self, text="", rate=None, volume=None):
+        return self.speak(text or "语音播报测试，当前语速正常", rate=rate, volume=volume, interrupt=True)
+
+    def _speak_entries(self, name, entries):
+        if not entries or name not in self.tts_users or name in self.muted:
+            return
+        if len(entries) > 3:
+            self.speak("%s收到%d条新消息，最新一条：%s" % (name, len(entries), format_speech_text(entries[-1])))
+        else:
+            for e in entries:
+                self.speak(format_speech_text(e))
 
     def clear(self):
         with self.lock:
@@ -733,6 +894,16 @@ class MonitorCore:
                     cfg["append_check_interval_seconds"] = max(30, min(7200, int(c["append_check_interval_seconds"])))
                 except (ValueError, TypeError):
                     pass
+            if "tts_rate" in c:
+                try:
+                    cfg["tts_rate"] = round(max(0.8, min(1.6, float(c["tts_rate"]))), 1)
+                except (ValueError, TypeError):
+                    pass
+            if "tts_volume" in c:
+                try:
+                    cfg["tts_volume"] = max(0, min(100, int(c["tts_volume"])))
+                except (ValueError, TypeError):
+                    pass
         else:
             return "未知操作 action=%s" % action
 
@@ -795,6 +966,8 @@ class MonitorCore:
         return {
             "poll_interval_seconds": cfg.get("poll_interval_seconds", 60),
             "append_check_interval_seconds": cfg.get("append_check_interval_seconds", 300),
+            "tts_rate": cfg.get("tts_rate", 1.0),
+            "tts_volume": cfg.get("tts_volume", 80),
         }
 
     def list_users(self):
@@ -833,9 +1006,10 @@ class MonitorCore:
 
     # ---------- 配置映射 ----------
     def refresh_config_maps(self):
-        """从配置生成 用户名->颜色 及 静音用户集合。"""
+        """从配置生成 用户名->颜色、静音用户集合及语音播报配置。"""
         m = {}
         muted = set()
+        tts_users = set()
         try:
             cfg = monitor.load_config()
         except Exception:
@@ -851,8 +1025,19 @@ class MonitorCore:
                 m[name] = c
             if u.get("mute") or u.get("hidden"):  # 隐藏的人主页看不到，弹通知也没意义，按静音处理
                 muted.add(name)
+            elif u.get("tts"):
+                tts_users.add(name)
         self.color_map = m
         self.muted = muted
+        self.tts_users = tts_users
+        try:
+            self.tts_rate = round(max(0.8, min(1.6, float(cfg.get("tts_rate", 1.0)))), 1)
+        except (ValueError, TypeError):
+            self.tts_rate = 1.0
+        try:
+            self.tts_volume = max(0, min(100, int(cfg.get("tts_volume", 80))))
+        except (ValueError, TypeError):
+            self.tts_volume = 80
 
     # ---------- 后台线程 ----------
     def _emit(self, state, skey, name, items, db):
@@ -1097,6 +1282,7 @@ class MonitorCore:
             self.set_status("🔕 %s 新增 %d 条（静音·仅入列）· %s"
                             % (name, len(fresh), datetime.now().strftime("%H:%M:%S")))
             return
+        self._speak_entries(name, entries)
         if backfill:
             toast("【%s】离线期间 %d 条新动态" % (name, len(fresh)),
                   ("最新：%s" % (fresh[-1]["content"] or fresh[-1]["title"]))[:80],

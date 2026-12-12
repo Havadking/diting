@@ -191,7 +191,13 @@ class Handler(BaseHTTPRequestHandler):
             core.clear()
         elif action == "test_toast":
             core.test_toast()
+        elif action == "test_tts":
+            ok = core.test_tts(body.get("text") or "", body.get("rate"), body.get("volume"))
+            return self._send_json({"ok": bool(ok), "error": "" if ok else "当前系统不支持语音播报或音量为 0"})
+        elif action == "stop_tts":
+            core.stop_tts()
         elif action == "quit":
+            core.stop_tts()
             # 关掉标签页进程不会退出，页面上必须有个出口。先把响应发出去再退，浏览器那边才能显示"已退出"
             self._send_json({"ok": True})
             core.set_status("正在退出…")

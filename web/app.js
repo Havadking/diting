@@ -107,60 +107,12 @@
     } catch (e) {}
   }
 
-  // 语音播报：使用浏览器内置 SpeechSynthesis（离线、零外部请求），自动挑选中文音色
-  let zhVoice = null;
-  function pickZhVoice() {
-    if (!("speechSynthesis" in window)) return null;
-    const vs = window.speechSynthesis.getVoices() || [];
-    zhVoice = vs.find(v => /^zh[-_]CN$/i.test(v.lang) && v.localService)
-           || vs.find(v => /^zh[-_]CN$/i.test(v.lang))
-           || vs.find(v => /^zh/i.test(v.lang))
-           || null;
-    return zhVoice;
-  }
-  if ("speechSynthesis" in window) {
-    pickZhVoice();
-    if (window.speechSynthesis.addEventListener) {
-      window.speechSynthesis.addEventListener("voiceschanged", pickZhVoice);
-    } else {
-      window.speechSynthesis.onvoiceschanged = pickZhVoice;
-    }
-  }
+  // 语音播报由后端 Windows 原生 System.Speech 执行（不受浏览器后台/自动播放策略拦截）
   function stopSpeech() {
-    try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
+    post("/api/control", { action: "stop_tts" }).catch(() => {});
   }
-  function speakText(text, { volume = 0.8, rate = 1.0, interrupt = false } = {}) {
-    try {
-      if (!("speechSynthesis" in window) || !text) return false;
-      const vol = Math.max(0, Math.min(1, volume));
-      if (!vol) return false;
-      if (interrupt) window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = "zh-CN";
-      const v = zhVoice || pickZhVoice();
-      if (v) utt.voice = v;
-      utt.volume = vol;
-      utt.rate = Math.max(0.5, Math.min(2, rate || 1.0));
-      window.speechSynthesis.speak(utt);
-      return true;
-    } catch (e) { return false; }
-  }
-  function formatEntrySpeech(it) {
-    const { body } = splitCtx(it);
-    let clean = String(body || "")
-      .replace(/\$([^\$\r\n\(\)]+?)\((?:[A-Za-z]{2})?\d{6}\)\$/g, "$1")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!clean || clean === "(无正文)" || clean === "(图片)") {
-      const n = (it.images && it.images.length) || 0;
-      clean = n > 1 ? `发了${n}张图片` : n === 1 ? "发了一张图片" : "有一条新动态";
-    } else if (clean.length > 180) {
-      clean = clean.slice(0, 180) + "……";
-    }
-    const bar = it.bar && it.bar !== "—" ? it.bar.replace(/吧$/, "") : "";
-    const prefix = `${it.name || ""}${it.kind || "动态"}${bar ? "，" + bar : ""}`;
-    return `${prefix}：${clean}`;
+  function speakTest(text, { volume = 80, rate = 1.0 } = {}) {
+    return post("/api/control", { action: "test_tts", text, volume: Math.round(volume), rate });
   }
 
   function highlight(text, kw) {
@@ -709,7 +661,9 @@
           groups: pendGroups.map(g => ({ name: g.name.trim(), color: g.color || null })).filter(g => g.name),
           config: {
             poll_interval_seconds: Number(pollSec) || 60,
-            append_check_interval_seconds: Number(appendSec) || 300
+            append_check_interval_seconds: Number(appendSec) || 300,
+            tts_rate: Number(ttsRate) || 1.0,
+            tts_volume: Number(soundVol)
           }
         });
         toast("已保存用户设置与参数");
@@ -825,7 +779,7 @@
                            const next = !p.tts;
                            upd(uidStr, { tts: next });
                            if (next && !p.mute && !p.hidden) {
-                             speakText(`已开启，${p.name || u.name}语音播报`, { volume: soundVol / 100, rate: ttsRate, interrupt: true });
+                             speakTest(`已开启，${p.name || u.name}语音播报`, { volume: soundVol, rate: ttsRate }).catch(() => {});
                            }
                          }}><i/>语音播报</label>
                   ${u.check_appends !== null && u.check_appends !== undefined && html`
@@ -866,14 +820,13 @@
             <label class="vol">语速:
               <input type="range" min="0.8" max="1.6" step="0.1" value=${ttsRate}
                      onInput=${e => onTtsRate(Number(e.target.value))}
-                     onChange=${e => speakText("语音播报测试", { volume: soundVol / 100, rate: Number(e.target.value), interrupt: true })}/>
+                     onChange=${e => speakTest("语音播报测试", { volume: soundVol, rate: Number(e.target.value) }).catch(() => {})}/>
               <b>${Number(ttsRate).toFixed(1)}x</b>
             </label>
             <button class="btn quiet" style=${{ padding: "3px 10px", fontSize: "12px" }}
                     onClick=${() => {
-                      if (!speakText("语音播报测试，当前语速正常", { volume: soundVol / 100, rate: ttsRate, interrupt: true })) {
-                        toast("当前浏览器不支持语音播报或音量为 0", "error");
-                      }
+                      speakTest("语音播报测试，当前语速正常", { volume: soundVol, rate: ttsRate })
+                        .catch(e => toast(e.message || "语音播报失败", "error"));
                     }}>试听语音</button>
           </div>
           <p class="hint">声音只在页面处于后台或窗口没焦点时响；用户行里可单独指定提示音，「默认音」即跟随上面的设置。默认音和音量只存在本浏览器，每位用户的提示音随「保存设置」写进配置。</p>
@@ -1660,32 +1613,17 @@
         setPendingBelow(n => n + visibleCount);
       }
       if (soundRef.current) {
-        const users = usersRef.current || [];
-        const pref = soundPrefRef.current;
-        const ttsEntries = fresh.filter(e => {
-          const u = users.find(x => x.name === e.name);
-          return u && u.tts && !u.mute && !u.hidden;
-        });
-        if (ttsEntries.length) {
-          if (ttsEntries.length > 3) {
-            const last = ttsEntries[ttsEntries.length - 1];
-            speakText(`收到${ttsEntries.length}条语音播报消息，最新一条：${formatEntrySpeech(last)}`,
-                      { volume: pref.vol / 100, rate: pref.ttsRate });
-          } else {
-            for (const e of ttsEntries) {
-              speakText(formatEntrySpeech(e), { volume: pref.vol / 100, rate: pref.ttsRate });
-            }
-          }
-        }
         const isBackground = document.visibilityState !== "visible" || !document.hasFocus();
         if (isBackground) {
-          // 一批里只响一声：取第一条没被静音/隐藏且未开启语音播报的动态，用它作者自己的提示音（没设就用默认音）
+          const users = usersRef.current || [];
+          // 一批里只响一声：取第一条没被静音/隐藏的动态，用它作者自己的提示音（没设就用默认音）
           let audible = null;
           for (const e of fresh) {
             const u = users.find(x => x.name === e.name);
-            if (!u || (!(u.mute || u.hidden) && !u.tts)) { audible = u || {}; break; }
+            if (!u || !(u.mute || u.hidden)) { audible = u || {}; break; }
           }
           if (audible) {
+            const pref = soundPrefRef.current;
             playSound(audible.sound || pref.name, pref.vol / 100);
           }
         }

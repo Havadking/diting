@@ -217,6 +217,7 @@ class MockCore(core.MonitorCore):
         self.interval = interval
         self._seq = 0
         self._init_my_sync()
+        self._init_tts()
         self._my_delay = (0.3, 0.6)   # 演示时翻页快一点
         self._my_uid = ""
         # 「我的评论」走真的 SQL（monitor.query_my_replies 等），只是库放临时文件、不碰 messages.db，进程退出即丢
@@ -228,12 +229,14 @@ class MockCore(core.MonitorCore):
                           for u in USERS}
         self.color_map = {k: v for k, v in self.color_map.items() if v}
         self.muted = {u["name"] for u in USERS if u.get("mute") or u.get("hidden")}
+        self.tts_users = {u["name"] for u in USERS if u.get("tts") and not (u.get("mute") or u.get("hidden"))}
 
     def describe_config(self):
         return "演示数据 %d 人 · 间隔 %ds" % (len(USERS), self.interval)
 
     def poll_config(self):
-        return {"poll_interval_seconds": self.interval, "append_check_interval_seconds": 300}
+        return {"poll_interval_seconds": self.interval, "append_check_interval_seconds": 300,
+                "tts_rate": self.tts_rate, "tts_volume": self.tts_volume}
 
     # AI 日报：不读写 config.json / messages.db，配置和缓存都放内存，进程退出即丢
     def load_day(self, name, date):
@@ -407,6 +410,12 @@ class MockCore(core.MonitorCore):
             if "poll_interval_seconds" in c:
                 try: self.interval = max(2, min(3600, int(c["poll_interval_seconds"])))
                 except (ValueError, TypeError): pass
+            if "tts_rate" in c:
+                try: self.tts_rate = round(max(0.8, min(1.6, float(c["tts_rate"]))), 1)
+                except (ValueError, TypeError): pass
+            if "tts_volume" in c:
+                try: self.tts_volume = max(0, min(100, int(c["tts_volume"])))
+                except (ValueError, TypeError): pass
         else:
             return "未知操作 action=%s" % action
         self.refresh_config_maps()
@@ -466,4 +475,5 @@ class MockCore(core.MonitorCore):
             if u["name"] in self.muted:
                 self.set_status("🔕 %s 新增 1 条（静音·仅入列）· %s" % (u["name"], self.last_check))
             else:
+                self._speak_entries(u["name"], [e])
                 self.set_status("%s 新增 1 条 · %s" % (u["name"], self.last_check))
