@@ -82,10 +82,21 @@ def _clean_sound(v):
     return v if v.isascii() and v.isalpha() and len(v) <= 20 else ""
 
 
-_TTS_CTX_RE = re.compile(r"^\[(?:评论|转发自|转推自)[^\]]*\]\s*")
+_TTS_CTX_RE = re.compile(r"^\[(评论|转发自|转推自)([^\]《]*)(?:《([^》]*)》)?\]\s*")
 _TTS_STOCK_RE = re.compile(r"\$([^\$\r\n\(\)]+?)\((?:[A-Za-z]{2})?\d{6}\)\$")
 _TTS_URL_RE = re.compile(r"https?://\S+")
 _TTS_EMOJI_RE = re.compile(r"\[([^\[\]]{1,6})\]")
+
+
+def _clean_speech_chunk(text, limit=180):
+    s = _TTS_STOCK_RE.sub(r"\1 ", str(text or ""))
+    s = _TTS_URL_RE.sub("", s)
+    s = _TTS_EMOJI_RE.sub(r"\1 ", s)
+    s = " ".join(s.split()).strip()
+    if limit and len(s) > limit:
+        s = s[:limit] + "……"
+    return s
+
 
 _TTS_PS_SCRIPT = r"""
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -107,27 +118,43 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
 
 def format_speech_text(entry):
-    """把展示条目清洗成适合语音播报的简短中文句子。"""
+    """把展示条目清洗成适合语音播报的自然中文句子：用户名 + 在哪个股吧 + 类型 + 正文。"""
     raw = str(entry.get("content") or "")
-    body = _TTS_CTX_RE.sub("", raw, count=1)
-    body = _TTS_STOCK_RE.sub(r"\1 ", body)
-    body = _TTS_URL_RE.sub("", body)
-    body = _TTS_EMOJI_RE.sub(r"\1 ", body)
-    body = " ".join(body.split()).strip()
-    if not body or body in ("(无正文)", "(图片)"):
+    ctx_title = ""
+    m = _TTS_CTX_RE.match(raw)
+    if m:
+        ctx_title = _clean_speech_chunk(m.group(3) or "", limit=30)
+        raw = raw[m.end():]
+    body = _clean_speech_chunk(raw, limit=180)
+    is_media_only = not body or body in ("(无正文)", "(图片)")
+    if is_media_only:
         n = len(entry.get("images") or [])
-        body = ("发了%d张图片" % n) if n > 1 else ("发了一张图片" if n == 1 else "有一条新动态")
-    elif len(body) > 180:
-        body = body[:180] + "……"
+        media_desc = ("发了%d张图片" % n) if n > 1 else ("发了一张图片" if n == 1 else "有一条新动态")
+
     bar = (entry.get("bar") or "").strip()
     if bar == "—":
         bar = ""
+    elif bar.endswith("股吧") and len(bar) > 2:
+        bar = bar[:-2]
     elif bar.endswith("吧") and len(bar) > 1:
         bar = bar[:-1]
+    loc = ("在%s股吧" % bar) if bar else ""
+
     name = (entry.get("name") or "").strip()
     kind = (entry.get("kind") or "动态").strip()
-    prefix = "%s%s%s" % (name, kind, ("，" + bar) if bar else "")
-    return "%s：%s" % (prefix, body)
+    quote = _clean_speech_chunk(entry.get("quote_text") or "", limit=40)
+
+    if kind == "评论" and quote:
+        action = "回复评论“%s”" % quote
+        return "%s%s%s，%s" % (name, loc, action, media_desc if is_media_only else ("说“%s”" % body))
+    if kind == "评论" and ctx_title:
+        action = "评论帖子“%s”" % ctx_title
+        return "%s%s%s，%s" % (name, loc, action, media_desc if is_media_only else ("说“%s”" % body))
+    if kind in ("转发", "转推") and is_media_only and ctx_title:
+        return "%s%s转发了“%s”" % (name, loc, ctx_title)
+    if is_media_only:
+        return "%s%s%s，%s" % (name, loc, kind, media_desc)
+    return "%s%s%s说“%s”" % (name, loc, kind, body)
 
 
 class MonitorCore:
