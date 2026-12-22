@@ -1,6 +1,6 @@
 //! 谛听桌面端 Rust 后端装配入口。
 //!
-//! 负责命令行参数解析、便携数据目录初始化、`MonitorEngine` 装配、
+//! 负责命令行参数解析、便携数据目录初始化、`MonitorEngine` 与 `LanServerManager` 装配、
 //! Tauri 2 插件/自定义图片协议/系统托盘/多屏窗口记忆/事件转发桥接。
 
 pub mod commands;
@@ -10,6 +10,7 @@ pub mod db;
 pub mod desktop;
 pub mod engine;
 pub mod error;
+pub mod lan_server;
 pub mod models;
 pub mod paths;
 pub mod state_file;
@@ -26,6 +27,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::desktop::tray::{TrayAction, TrayInitialState, TrayManager};
 use crate::desktop::{notify, protocol, window};
 use crate::engine::{EngineEvent, MonitorEngine};
+use crate::lan_server::{LanServerManager, LanServerStatus};
 use crate::models::{DesktopSettings, DesktopSettingsPatch};
 use crate::paths::DataPaths;
 
@@ -91,6 +93,7 @@ where
 /// 挂载在 Tauri 全局状态中的应用上下文。
 pub struct AppState {
     pub engine: MonitorEngine,
+    pub lan_server: LanServerManager,
     pub mock_mode: bool,
     pub tray: Mutex<Option<TrayManager<tauri::Wry>>>,
     pub is_quitting: AtomicBool,
@@ -100,8 +103,10 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(engine: MonitorEngine, mock_mode: bool) -> Self {
+        let default_lan_port = engine.desktop_settings().lan_port;
         Self {
             engine,
+            lan_server: LanServerManager::new(default_lan_port),
             mock_mode,
             tray: Mutex::new(None),
             is_quitting: AtomicBool::new(false),
@@ -162,19 +167,45 @@ impl AppState {
         let mgr = app.autolaunch();
         if enabled {
             mgr.enable().map_err(|e| format!("启用开机自启失败：{e}"))
+        } else if mgr.is_enabled().unwrap_or(false) {
+            mgr.disable().map_err(|e| format!("关闭开机自启失败：{e}"))
         } else {
-            // 未注册时关闭可能返回不存在错误，仅在当前确为已启用时执行禁用
-            if mgr.is_enabled().unwrap_or(false) {
-                mgr.disable().map_err(|e| format!("关闭开机自启失败：{e}"))
-            } else {
-                Ok(())
-            }
+            Ok(())
         }
     }
 
-    /// 优雅退出应用：设置退出标志、停引擎与 TTS、刷新脏 `state.json` 后结束进程。
+    /// 动态启停内置局域网服务，并将 `lan_enabled` / `lan_port` 持久化并广播 `diting:desktop_changed`。
+    pub async fn toggle_lan_server(
+        &self,
+        app: &AppHandle,
+        enabled: bool,
+        port: Option<u16>,
+    ) -> Result<LanServerStatus, String> {
+        let current_port = self.engine.desktop_settings().lan_port;
+        let target_port = port.filter(|p| *p > 0).unwrap_or(current_port);
+        let version = app.package_info().version.to_string();
+
+        let status = if enabled {
+            self.lan_server
+                .start(target_port, self.engine.clone(), version)
+                .await?
+        } else {
+            self.lan_server.stop().await
+        };
+
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            lan_enabled: Some(status.running),
+            lan_port: Some(if enabled { status.port } else { target_port }),
+            ..Default::default()
+        });
+
+        Ok(status)
+    }
+
+    /// 优雅退出应用：先停局域网服务与监控引擎/TTS、刷新脏 `state.json` 后结束进程。
     pub fn quit_app(&self, app: &AppHandle) {
         self.is_quitting.store(true, Ordering::SeqCst);
+        self.lan_server.stop_nonblocking();
         self.engine.shutdown();
         app.exit(0);
     }
@@ -229,11 +260,11 @@ fn handle_tray_action(app: &AppHandle, action: TrayAction) {
         }
         TrayAction::ToggleAlwaysOnTop => {
             let next = !state.engine.desktop_settings().always_on_top;
-            if window::apply_always_on_top(app, next).is_ok() {
-                if let Ok(_) = state.engine.set_always_on_top_setting(next) {
-                    let current = state.engine.desktop_settings();
-                    state.sync_tray_checks(&current);
-                }
+            if window::apply_always_on_top(app, next).is_ok()
+                && state.engine.set_always_on_top_setting(next).is_ok()
+            {
+                let current = state.engine.desktop_settings();
+                state.sync_tray_checks(&current);
             }
         }
         TrayAction::ToggleMute => {
@@ -328,6 +359,9 @@ fn spawn_event_bridge(app: AppHandle, engine: MonitorEngine) {
                             state.sync_tray_checks(&settings);
                             let _ = app.emit("diting:desktop_changed", &settings);
                         }
+                        EngineEvent::MySync(sync_state) => {
+                            let _ = app.emit("diting:my_sync", &sync_state);
+                        }
                         EngineEvent::Toast { title, body, focus } => {
                             if state.engine.desktop_settings().notify_enabled {
                                 if let Err(e) = notify::send_toast(&app, &title, &body, focus) {
@@ -358,8 +392,7 @@ pub fn run() {
         .try_init();
 
     let cli = parse_cli_args(std::env::args());
-    let paths = DataPaths::resolve(cli.mock, cli.data_dir)
-        .expect("解析谛听数据目录失败");
+    let paths = DataPaths::resolve(cli.mock, cli.data_dir).expect("解析谛听数据目录失败");
     tracing::info!(
         "谛听启动：data_dir={}, mock={}, mock_interval={}s",
         paths.root.display(),
@@ -390,6 +423,7 @@ pub fn run() {
     builder
         .manage(AppState::new(engine, mock_mode))
         .invoke_handler(tauri::generate_handler![
+            // M1 Commands
             commands::get_snapshot,
             commands::load_older,
             commands::search_messages,
@@ -403,6 +437,15 @@ pub fn run() {
             commands::set_unread_badge,
             commands::open_external_url,
             commands::get_app_info,
+            // M2 Commands
+            commands::get_ai_settings,
+            commands::save_ai_settings,
+            commands::test_ai_connection,
+            commands::get_ai_summary,
+            commands::generate_ai_summary,
+            commands::query_my_replies,
+            commands::sync_my_replies,
+            commands::toggle_lan_server,
         ])
         .setup(move |app| {
             let app_handle = app.handle().clone();
@@ -431,6 +474,7 @@ pub fn run() {
                             let _ = win_ref.hide();
                         } else {
                             st.is_quitting.store(true, Ordering::SeqCst);
+                            st.lan_server.stop_nonblocking();
                             st.engine.shutdown();
                         }
                     }
@@ -455,7 +499,24 @@ pub fn run() {
                 }
             }
 
-            // 3. 初始化系统托盘与 7 项右键菜单
+            // 3. 若配置开启了局域网副屏服务，后台异步拉起
+            if desktop_cfg.lan_enabled {
+                let lan_app = app_handle.clone();
+                let lan_port = desktop_cfg.lan_port;
+                tauri::async_runtime::spawn(async move {
+                    let st = lan_app.state::<AppState>();
+                    let ver = lan_app.package_info().version.to_string();
+                    if let Err(e) = st
+                        .lan_server
+                        .start(lan_port, st.engine.clone(), ver)
+                        .await
+                    {
+                        tracing::warn!("启动期拉起局域网服务失败：{}", e);
+                    }
+                });
+            }
+
+            // 4. 初始化系统托盘与 7 项右键菜单
             let tray_app = app_handle.clone();
             let initial_tray = TrayInitialState {
                 running: false,
@@ -472,10 +533,10 @@ pub fn run() {
                 Err(e) => tracing::warn!("初始化系统托盘失败：{}", e),
             }
 
-            // 4. 启动后端事件总线到前端/托盘/通知的桥接任务
+            // 5. 启动后端事件总线到前端/托盘/通知的桥接任务
             spawn_event_bridge(app_handle, setup_engine.clone());
 
-            // 5. 默认自动启动监控轮询（未配置用户时优雅停留在引导状态）
+            // 6. 默认自动启动监控轮询（未配置用户时优雅停留在引导状态）
             if let Err(e) = setup_engine.start() {
                 tracing::info!("监控未自动启动：{}", e);
             }

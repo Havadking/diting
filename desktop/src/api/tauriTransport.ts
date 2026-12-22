@@ -3,6 +3,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn as TauriUnlisten } from "@tauri-apps/api/event";
 import type {
+  AiProfileInput,
+  AiSettingsResp,
   AppInfoResp,
   ConfigEventPayload,
   ControlMonitorParams,
@@ -10,19 +12,29 @@ import type {
   DesktopSettings,
   DesktopSettingsPatch,
   FocusItemPayload,
+  GenerateSummaryResp,
   GetSnapshotParams,
+  GetSummaryResp,
+  LanServerStatus,
   LoadOlderParams,
   LoadOlderResp,
   ManageConfigParams,
   ManageConfigResp,
   MarketPayload,
   MessageEntry,
+  MyRepliesQueryReq,
+  MyRepliesResp,
+  MySyncReq,
+  MySyncResp,
+  MySyncState,
   ProbeUserParams,
   ProbeUserResp,
+  SaveAiSettingsReq,
   SearchMessagesParams,
   SearchMessagesResp,
   SnapshotPayload,
   StatusPayload,
+  TestAiResp,
 } from "../types/domain";
 import type { DitingEventHandlers, DitingTransport, UnlistenFn } from "./transport";
 
@@ -47,6 +59,7 @@ export function createTauriTransport(): DitingTransport {
 
   return {
     kind: "tauri",
+    isDesktop: true,
 
     getSnapshot(params?: GetSnapshotParams): Promise<SnapshotPayload> {
       return invoke<SnapshotPayload>("get_snapshot", {
@@ -132,6 +145,59 @@ export function createTauriTransport(): DitingTransport {
       return invoke<AppInfoResp>("get_app_info");
     },
 
+    // ---------- M2 Commands ----------
+
+    getAiSettings(): Promise<AiSettingsResp> {
+      return invoke<AiSettingsResp>("get_ai_settings");
+    },
+
+    saveAiSettings(req: SaveAiSettingsReq): Promise<AiSettingsResp> {
+      return invoke<AiSettingsResp>("save_ai_settings", {
+        active: req.active,
+        prompt: req.prompt,
+        profiles: req.profiles,
+      });
+    },
+
+    testAiConnection(profile: AiProfileInput): Promise<TestAiResp> {
+      return invoke<TestAiResp>("test_ai_connection", { profile });
+    },
+
+    getAiSummary(name: string, date: string): Promise<GetSummaryResp> {
+      return invoke<GetSummaryResp>("get_ai_summary", { name, date });
+    },
+
+    generateAiSummary(
+      name: string,
+      date: string,
+      force = false,
+    ): Promise<GenerateSummaryResp> {
+      return invoke<GenerateSummaryResp>("generate_ai_summary", { name, date, force });
+    },
+
+    queryMyReplies(params?: MyRepliesQueryReq): Promise<MyRepliesResp> {
+      return invoke<MyRepliesResp>("query_my_replies", {
+        q: params?.q,
+        to: params?.to,
+        before: params?.before,
+        before_key: params?.before_key,
+        beforeKey: params?.before_key,
+        limit: params?.limit,
+      });
+    },
+
+    syncMyReplies(req?: MySyncReq): Promise<MySyncResp> {
+      return invoke<MySyncResp>("sync_my_replies", {
+        uid: req?.uid,
+        full: req?.full,
+        cancel: req?.cancel,
+      });
+    },
+
+    toggleLanServer(enabled: boolean, port?: number): Promise<LanServerStatus> {
+      return invoke<LanServerStatus>("toggle_lan_server", { enabled, port });
+    },
+
     async subscribe(handlers: DitingEventHandlers): Promise<UnlistenFn> {
       const unlisteners: TauriUnlisten[] = [];
       let disposed = false;
@@ -157,6 +223,7 @@ export function createTauriTransport(): DitingTransport {
         add<Record<string, unknown>>("diting:cleared", () => handlers.onCleared?.()),
         add<FocusItemPayload>("diting:focus_item", handlers.onFocusItem),
         add<DesktopSettings>("diting:desktop_changed", handlers.onDesktopChanged),
+        add<MySyncState>("diting:my_sync", handlers.onMySync),
       ]);
 
       handlers.onConnectionChange?.(true);
@@ -167,7 +234,7 @@ export function createTauriTransport(): DitingTransport {
           try {
             u();
           } catch {
-            // 忽略卸载时的清理异常
+            // 忽略卸载清理异常
           }
         }
       };

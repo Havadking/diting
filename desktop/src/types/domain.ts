@@ -282,3 +282,146 @@ export interface FilterState {
   group: string | null;
   kindOff: Set<string>;
 }
+
+// ---------- M2 视图、AI 日报、我的评论与局域网服务类型 ----------
+
+export type AppView = "feed" | "summary" | "mine";
+
+export type AiThinkingMode = "" | "off" | "low" | "high" | "max";
+
+export interface AiProfileView {
+  id: string;
+  name: string;
+  base_url: string;
+  model: string;
+  thinking: string;
+  key_hint: string;
+  has_key: boolean;
+}
+
+export interface AiProfileInput {
+  id: string;
+  name: string;
+  base_url: string;
+  model: string;
+  thinking?: string;
+  api_key?: string;
+}
+
+export interface AiSettingsResp {
+  active: string;
+  profiles: AiProfileView[];
+  prompt: string;
+  default_prompt: string;
+}
+
+export interface SaveAiSettingsReq {
+  active: string;
+  prompt: string;
+  profiles: AiProfileInput[];
+}
+
+export interface TestAiResp {
+  reply: string;
+}
+
+export interface SummaryRecord {
+  name: string;
+  date: string;
+  model: string;
+  created_at: string;
+  item_count: number;
+  text: string;
+}
+
+export interface GetSummaryResp {
+  summary: SummaryRecord | null;
+  current_count: number;
+  done: string[];
+}
+
+export interface GenerateSummaryResp {
+  summary: SummaryRecord;
+  cached: boolean;
+}
+
+export interface MyReplyEntry {
+  key: string;
+  uid?: string;
+  time: string;
+  content: string;
+  bar: string;
+  code?: string;
+  post_id?: string;
+  post_title: string;
+  post_user: string;
+  to_user: string;
+  to_text: string;
+  link: string;
+}
+
+export interface MyReplyTarget {
+  user?: string;
+  name?: string;
+  count: number;
+}
+
+export type MyReplyRange =
+  | { earliest?: string | null; latest?: string | null }
+  | [string, string];
+
+export interface MySyncMeta {
+  uid?: string;
+  nickname?: string | null;
+  complete: boolean | number;
+  next_page?: number;
+  last_sync?: string | null;
+  last_error?: string | null;
+}
+
+export interface MySyncState {
+  running: boolean;
+  uid?: string;
+  page: number;
+  added: number;
+  text: string;
+  error?: string | null;
+  done_at?: string | null;
+}
+
+export interface MyRepliesQueryReq {
+  q?: string;
+  to?: string;
+  before?: string;
+  before_key?: string;
+  limit?: number;
+}
+
+export interface MyRepliesResp {
+  uid: string;
+  sync: MySyncState | null;
+  items: MyReplyEntry[];
+  has_more: boolean;
+  total?: number;
+  matched?: number;
+  targets?: MyReplyTarget[];
+  range?: MyReplyRange | null;
+  meta?: MySyncMeta | null;
+}
+
+export interface MySyncReq {
+  uid?: string;
+  full?: boolean;
+  cancel?: boolean;
+}
+
+export interface MySyncResp {
+  uid: string;
+  sync: MySyncState;
+}
+
+export interface LanServerStatus {
+  running: boolean;
+  port: number;
+  urls: string[];
+}

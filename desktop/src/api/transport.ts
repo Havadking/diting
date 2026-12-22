@@ -1,6 +1,8 @@
 // 统一前后端传输层抽象（桌面 Tauri IPC 与 M2 局域网 HTTP/SSE 双运行时共用）
 
 import type {
+  AiProfileInput,
+  AiSettingsResp,
   AppInfoResp,
   ConfigEventPayload,
   ControlMonitorParams,
@@ -8,22 +10,32 @@ import type {
   DesktopSettings,
   DesktopSettingsPatch,
   FocusItemPayload,
+  GenerateSummaryResp,
   GetSnapshotParams,
+  GetSummaryResp,
+  LanServerStatus,
   LoadOlderParams,
   LoadOlderResp,
   ManageConfigParams,
   ManageConfigResp,
   MarketPayload,
   MessageEntry,
+  MyRepliesQueryReq,
+  MyRepliesResp,
+  MySyncReq,
+  MySyncResp,
+  MySyncState,
   ProbeUserParams,
   ProbeUserResp,
+  SaveAiSettingsReq,
   SearchMessagesParams,
   SearchMessagesResp,
   SnapshotPayload,
   StatusPayload,
+  TestAiResp,
 } from "../types/domain";
-import { createTauriTransport } from "./tauriTransport";
 import { createHttpTransport } from "./httpTransport";
+import { createTauriTransport } from "./tauriTransport";
 
 export type UnlistenFn = () => void;
 
@@ -36,11 +48,15 @@ export interface DitingEventHandlers {
   onCleared?: () => void;
   onFocusItem?: (payload: FocusItemPayload) => void;
   onDesktopChanged?: (desktop: DesktopSettings) => void;
+  onMySync?: (state: MySyncState) => void;
   onConnectionChange?: (connected: boolean) => void;
+  onReconnect?: () => void;
 }
 
 export interface DitingTransport {
   readonly kind: "tauri" | "http";
+  /** 是否运行在 Tauri 桌面端（用于控制置顶/托盘/自启/局域网开关等桌面专属项显隐） */
+  readonly isDesktop: boolean;
 
   // §6.1 M1 Commands
   getSnapshot(params?: GetSnapshotParams): Promise<SnapshotPayload>;
@@ -57,7 +73,17 @@ export interface DitingTransport {
   openExternalUrl(url: string): Promise<void>;
   getAppInfo(): Promise<AppInfoResp>;
 
-  // §6.2 M1 事件订阅（返回统一取消订阅函数）
+  // §6.1 M2 Commands（AI 日报 + 我的评论 + 局域网服务）
+  getAiSettings(): Promise<AiSettingsResp>;
+  saveAiSettings(req: SaveAiSettingsReq): Promise<AiSettingsResp>;
+  testAiConnection(profile: AiProfileInput): Promise<TestAiResp>;
+  getAiSummary(name: string, date: string): Promise<GetSummaryResp>;
+  generateAiSummary(name: string, date: string, force?: boolean): Promise<GenerateSummaryResp>;
+  queryMyReplies(params?: MyRepliesQueryReq): Promise<MyRepliesResp>;
+  syncMyReplies(req?: MySyncReq): Promise<MySyncResp>;
+  toggleLanServer(enabled: boolean, port?: number): Promise<LanServerStatus>;
+
+  // §6.2 M1 + M2 事件订阅（返回统一取消订阅函数）
   subscribe(handlers: DitingEventHandlers): Promise<UnlistenFn>;
 
   // 图片本地代理地址
@@ -73,7 +99,7 @@ export function isTauriRuntime(): boolean {
 
 let cachedTransport: DitingTransport | null = null;
 
-/** 获取全局传输层单例：桌面端自动走 Tauri IPC，普通浏览器降级到 HTTP/Stub */
+/** 获取全局传输层单例：桌面端走 Tauri IPC，浏览器/局域网副屏走 HTTP/SSE */
 export function getTransport(): DitingTransport {
   if (!cachedTransport) {
     cachedTransport = isTauriRuntime() ? createTauriTransport() : createHttpTransport();

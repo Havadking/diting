@@ -41,6 +41,7 @@ export interface VirtualFeedHandle {
 }
 
 export interface VirtualFeedProps {
+  active?: boolean;
   loaded: boolean;
   statusText: string;
   totalItemsCount: number;
@@ -85,6 +86,7 @@ interface PrependAnchor {
 
 export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(function VirtualFeed(
   {
+    active = true,
     loaded,
     statusText,
     totalItemsCount,
@@ -127,6 +129,8 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
   const initialScrolledRef = useRef(false);
   const loadOlderRef = useRef(onLoadOlder);
   loadOlderRef.current = onLoadOlder;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const [atBottom, setAtBottom] = useState(true);
   const [scrollTop, setScrollTop] = useState(0);
@@ -363,11 +367,12 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
     }
   }, [loaded, rows.length, scrollToBottomNow, checkIsAtBottom]);
 
-  // 滚动监听：更新是否在底、触发顶部加载更早
+  // 滚动监听：更新是否在底、触发顶部加载更早（非 feed 视图时绝不触发自动加载）
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
+      if (!activeRef.current) return;
       setScrollTop(el.scrollTop);
       const bottom = checkIsAtBottom();
       setAtBottom(bottom);

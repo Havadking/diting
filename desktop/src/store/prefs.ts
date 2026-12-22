@@ -1,12 +1,13 @@
 // 前端本地偏好持久化（localStorage 安全读写，兼容受限存储环境）
 
-import type { FilterState, ThemeMode } from "../types/domain";
+import type { AppView, FilterState, ThemeMode } from "../types/domain";
 
 const KEYS = {
   rail: "diting.rail",
   theme: "diting.theme",
   dense: "diting.dense",
   market: "diting.market",
+  view: "diting.view",
   filter: "diting.filter",
   groupFold: "diting.groupFold",
   collapsed: "diting.collapsed",
@@ -161,4 +162,13 @@ export function loadDividerTime(): string | null {
 
 export function saveDividerTime(time: string | null): void {
   writeJson(KEYS.dividerTime, time);
+}
+
+export function loadView(): AppView {
+  const v = readJson<string>(KEYS.view, "feed");
+  return v === "summary" || v === "mine" ? v : "feed";
+}
+
+export function saveView(view: AppView): void {
+  writeJson(KEYS.view, view);
 }

@@ -117,6 +117,10 @@ export function SettingsDrawer({
   // 保存与应用信息
   const [saving, setSaving] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfoResp | null>(null);
+  const [lanBusy, setLanBusy] = useState(false);
+  const [lanUrls, setLanUrls] = useState<string[]>([]);
+  const [lanRunning, setLanRunning] = useState<boolean>(Boolean(desktop.lan_enabled));
+  const [lanPort, setLanPort] = useState<number>(desktop.lan_port || 17777);
 
   useEffect(() => {
     setPendUsers(toPendingUsers(users));
@@ -131,12 +135,19 @@ export function SettingsDrawer({
       ...desktop,
       priority_sounds: { ...desktop.priority_sounds },
     });
+    setLanRunning(Boolean(desktop.lan_enabled));
+    setLanPort(desktop.lan_port || 17777);
   }, [desktop]);
 
   useEffect(() => {
     transport
       .getAppInfo()
-      .then(setAppInfo)
+      .then((info) => {
+        setAppInfo(info);
+        if (info.lan_urls && info.lan_urls.length > 0) {
+          setLanUrls(info.lan_urls);
+        }
+      })
       .catch(() => {});
   }, [transport]);
 
@@ -308,6 +319,38 @@ export function SettingsDrawer({
     }
   };
 
+  const handleToggleLan = async (nextEnabled: boolean, targetPort = lanPort) => {
+    const validPort = Math.max(1024, Math.min(65535, Math.round(Number(targetPort) || 17777)));
+    setLanPort(validPort);
+    setLanBusy(true);
+    try {
+      const status = await transport.toggleLanServer(nextEnabled, validPort);
+      setLanRunning(status.running);
+      setLanPort(status.port);
+      setLanUrls(status.urls || []);
+      setPendDesktop((d) => ({ ...d, lan_enabled: status.running, lan_port: status.port }));
+      onDesktopUpdated({
+        ...desktop,
+        lan_enabled: status.running,
+        lan_port: status.port,
+      });
+      toast(status.running ? `局域网服务已启动 (${status.port})` : "局域网服务已停止");
+    } catch (e) {
+      toast(`局域网服务操作失败：${(e as Error).message}`, "error");
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const handleCopyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("已复制地址");
+    } catch {
+      toast(url);
+    }
+  };
+
   const handleSaveAll = async () => {
     setSaving(true);
     try {
@@ -420,7 +463,7 @@ export function SettingsDrawer({
             className={`drawer-tab${tab === "desktop" ? " on" : ""}`}
             onClick={() => setTab("desktop")}
           >
-            桌面与提醒
+            {transport.isDesktop ? "桌面与提醒" : "提醒与语音"}
           </button>
         </div>
 
@@ -807,45 +850,102 @@ export function SettingsDrawer({
 
           {tab === "desktop" && (
             <>
-              <div className="section-box">
-                <h4>窗口与托盘</h4>
-                <div className="desk-toggles">
-                  <label
-                    className={`tg${pendDesktop.close_to_tray ? " on" : ""}`}
-                    onClick={() =>
-                      setPendDesktop((d) => ({ ...d, close_to_tray: !d.close_to_tray }))
-                    }
-                  >
-                    <i />
-                    关闭窗口最小化到托盘
-                  </label>
-                  <label
-                    className={`tg${pendDesktop.start_minimized ? " on" : ""}`}
-                    onClick={() =>
-                      setPendDesktop((d) => ({ ...d, start_minimized: !d.start_minimized }))
-                    }
-                  >
-                    <i />
-                    启动时最小化到托盘
-                  </label>
-                  <label
-                    className={`tg${pendDesktop.autostart ? " on" : ""}`}
-                    onClick={() => setPendDesktop((d) => ({ ...d, autostart: !d.autostart }))}
-                  >
-                    <i />
-                    开机自启
-                  </label>
-                  <label
-                    className={`tg${pendDesktop.always_on_top ? " on" : ""}`}
-                    onClick={() =>
-                      setPendDesktop((d) => ({ ...d, always_on_top: !d.always_on_top }))
-                    }
-                  >
-                    <i />
-                    窗口置顶
-                  </label>
+              {transport.isDesktop && (
+                <div className="section-box">
+                  <h4>窗口与托盘</h4>
+                  <div className="desk-toggles">
+                    <label
+                      className={`tg${pendDesktop.close_to_tray ? " on" : ""}`}
+                      onClick={() =>
+                        setPendDesktop((d) => ({ ...d, close_to_tray: !d.close_to_tray }))
+                      }
+                    >
+                      <i />
+                      关闭窗口最小化到托盘
+                    </label>
+                    <label
+                      className={`tg${pendDesktop.start_minimized ? " on" : ""}`}
+                      onClick={() =>
+                        setPendDesktop((d) => ({ ...d, start_minimized: !d.start_minimized }))
+                      }
+                    >
+                      <i />
+                      启动时最小化到托盘
+                    </label>
+                    <label
+                      className={`tg${pendDesktop.autostart ? " on" : ""}`}
+                      onClick={() => setPendDesktop((d) => ({ ...d, autostart: !d.autostart }))}
+                    >
+                      <i />
+                      开机自启
+                    </label>
+                    <label
+                      className={`tg${pendDesktop.always_on_top ? " on" : ""}`}
+                      onClick={() =>
+                        setPendDesktop((d) => ({ ...d, always_on_top: !d.always_on_top }))
+                      }
+                    >
+                      <i />
+                      窗口置顶
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {transport.isDesktop && (
+                <div className="section-box">
+                  <h4>局域网访问</h4>
+                  <div className="cfg-row">
+                    <label
+                      className={`tg${lanRunning ? " on" : ""}${lanBusy ? " dim" : ""}`}
+                      onClick={() => {
+                        if (!lanBusy) void handleToggleLan(!lanRunning, lanPort);
+                      }}
+                    >
+                      <i />
+                      局域网服务
+                    </label>
+                    <label>
+                      端口
+                      <input
+                        type="number"
+                        className="input-text"
+                        min={1024}
+                        max={65535}
+                        disabled={lanBusy}
+                        value={lanPort}
+                        onChange={(e) => setLanPort(Number(e.target.value))}
+                      />
+                    </label>
+                    {lanRunning && (
+                      <button
+                        type="button"
+                        className="btn quiet"
+                        disabled={lanBusy}
+                        onClick={() => void handleToggleLan(true, lanPort)}
+                      >
+                        应用端口
+                      </button>
+                    )}
+                  </div>
+                  {lanRunning && lanUrls.length > 0 && (
+                    <div className="lan-urls">
+                      {lanUrls.map((u) => (
+                        <button
+                          type="button"
+                          key={u}
+                          className="lan-url-btn"
+                          title="点击复制"
+                          onClick={() => void handleCopyUrl(u)}
+                        >
+                          {Icons.copy}
+                          <span>{u}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="section-box">
                 <h4>通知与分级提示音</h4>

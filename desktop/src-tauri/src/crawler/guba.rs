@@ -13,6 +13,7 @@ use crate::crawler::{
     AppResult, HttpClient, RawItem,
 };
 use crate::models::ProbeUserResp;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -152,6 +153,89 @@ pub fn parse_replies_json(data: &Value) -> Vec<RawItem> {
         });
     }
     items
+}
+
+/// 「我的评论」单条原始记录（对应东财 `myreply` 接口拆解后的原始字段）
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawMyReply {
+    pub key: String,
+    pub time: String,
+    pub content: String,
+    pub bar: String,
+    pub code: String,
+    pub post_id: String,
+    pub post_title: String,
+    pub post_user: String,
+    pub to_user: String,
+    pub to_text: String,
+    pub link: String,
+}
+
+/// 解析「我的评论」分页 JSON（与 Python `monitor.parse_my_replies` 1:1 等价）
+///
+/// 返回 `(本页评论记录, 解析到的账号昵称)`；记录为空表示已翻到最后一页。
+pub fn parse_my_replies_json(data: &Value) -> (Vec<RawMyReply>, String) {
+    let mut records = Vec::new();
+    let mut nick = String::new();
+
+    for r in extract_result_list(data) {
+        let rid = json_id_str(r.get("reply_id"));
+        if rid.is_empty() {
+            continue;
+        }
+        if nick.is_empty() {
+            let n1 = json_str(r.get("reply_user_nickname")).trim();
+            let n2 = json_str(r.get("reply_user_name")).trim();
+            if !n1.is_empty() {
+                nick = n1.to_string();
+            } else if !n2.is_empty() {
+                nick = n2.to_string();
+            }
+        }
+        let guba = r.get("reply_guba");
+        let code = json_id_str(guba.and_then(|g| g.get("stockbar_code")));
+        let src_post = json_id_str(r.get("source_post_id"));
+        let is_sub = is_nonzero_id(r.get("source_reply_id"));
+
+        records.push(RawMyReply {
+            key: format!("R{rid}"),
+            time: json_str(r.get("reply_publish_time")).to_string(),
+            content: json_str(r.get("reply_text")).trim().to_string(),
+            bar: json_str(guba.and_then(|g| g.get("stockbar_name"))).to_string(),
+            code: code.clone(),
+            post_id: src_post.clone(),
+            post_title: json_str(r.get("source_post_title")).trim().to_string(),
+            post_user: json_str(r.get("source_post_user_nickname"))
+                .trim()
+                .to_string(),
+            to_user: if is_sub {
+                json_str(r.get("source_reply_user_nickname"))
+                    .trim()
+                    .to_string()
+            } else {
+                String::new()
+            },
+            to_text: if is_sub {
+                json_str(r.get("source_reply_text")).trim().to_string()
+            } else {
+                String::new()
+            },
+            link: make_guba_link(&code, &src_post),
+        });
+    }
+
+    (records, nick)
+}
+
+/// 拉取指定用户「我的评论」第 `page` 页（供 `engine::my_sync` 两阶段翻页使用）
+pub async fn fetch_my_replies_page(
+    client: &HttpClient,
+    uid: &str,
+    page: u32,
+) -> AppResult<(Vec<RawMyReply>, String)> {
+    let url = format!("{REPLY_API_BASE}?uid={uid}&pageindex={page}");
+    let data = fetch_guba_json(client, &url, uid).await?;
+    Ok(parse_my_replies_json(&data))
 }
 
 /// 校验并解析 `ArticleContent` 响应体（含东财反爬验证特征检测）
@@ -696,5 +780,61 @@ mod tests {
         .unwrap();
         assert_eq!(called_pages, vec![1, 2]);
         assert_eq!(items.len(), 4);
+    }
+
+    #[test]
+    fn test_parse_my_replies_json() {
+        let data = serde_json::json!({
+            "result": {
+                "list": [
+                    {
+                        "reply_id": 30001,
+                        "reply_user_nickname": "我自己昵称",
+                        "reply_publish_time": "2026-09-18 13:15:00",
+                        "reply_text": "  支持这个逻辑\n继续持有  ",
+                        "reply_guba": { "stockbar_code": "300308", "stockbar_name": "中际旭创吧" },
+                        "source_post_id": 91001,
+                        "source_post_title": "1.6T 放量分析",
+                        "source_post_user_nickname": "帖主甲",
+                        "source_reply_id": 88001,
+                        "source_reply_user_nickname": "评论乙",
+                        "source_reply_text": "订单能见度到明年吗？"
+                    },
+                    {
+                        "reply_id": "30002",
+                        "reply_publish_time": "2026-09-18 12:00:00",
+                        "reply_text": "直接回复帖子",
+                        "reply_guba": { "stockbar_code": "600519", "stockbar_name": "贵州茅台吧" },
+                        "source_post_id": "91002",
+                        "source_post_title": "批价跟踪",
+                        "source_post_user_nickname": "帖主丙",
+                        "source_reply_id": 0,
+                        "source_reply_user_nickname": "不应带入",
+                        "source_reply_text": "不应带入原话"
+                    }
+                ]
+            }
+        });
+
+        let (records, nick) = parse_my_replies_json(&data);
+        assert_eq!(nick, "我自己昵称");
+        assert_eq!(records.len(), 2);
+
+        assert_eq!(records[0].key, "R30001");
+        assert_eq!(records[0].content, "支持这个逻辑\n继续持有");
+        assert_eq!(records[0].code, "300308");
+        assert_eq!(records[0].post_id, "91001");
+        assert_eq!(records[0].post_user, "帖主甲");
+        assert_eq!(records[0].to_user, "评论乙");
+        assert_eq!(records[0].to_text, "订单能见度到明年吗？");
+        assert_eq!(
+            records[0].link,
+            "https://guba.eastmoney.com/news,300308,91001.html"
+        );
+
+        assert_eq!(records[1].key, "R30002");
+        assert_eq!(records[1].to_user, "");
+        assert_eq!(records[1].to_text, "");
+        assert_eq!(records[1].post_user, "帖主丙");
     }
 }

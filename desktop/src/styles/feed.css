@@ -8,6 +8,19 @@
   overflow: hidden;
 }
 
+.feed-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.feed-stage[hidden] {
+  display: none;
+}
+
 .vfeed-scroll {
   position: relative;
   flex: 1;

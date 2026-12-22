@@ -1,11 +1,13 @@
 // 谛听桌面端主应用协调组件
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getTransport } from "./api/transport";
 import { Lightbox, type LightboxState } from "./components/Lightbox";
 import { MarketStrip } from "./components/MarketStrip";
+import { MineView } from "./components/MineView";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { SideBar } from "./components/SideBar";
+import { SummaryView } from "./components/SummaryView";
 import { Toast, type ToastMessage } from "./components/Toast";
 import { TopBar } from "./components/TopBar";
 import { VirtualFeed, type VirtualFeedHandle } from "./components/VirtualFeed";
@@ -21,6 +23,7 @@ import {
   loadRail,
   loadShowMarket,
   loadTheme,
+  loadView,
   nextTheme,
   saveCollapsedDates,
   saveDense,
@@ -31,13 +34,16 @@ import {
   saveRail,
   saveShowMarket,
   saveTheme,
+  saveView,
 } from "./store/prefs";
 import type {
+  AppView,
   DesktopSettings,
   FilterState,
   FocusItemPayload,
   ManageConfigResp,
   MessageEntry,
+  MySyncState,
   ThemeMode,
 } from "./types/domain";
 import { nowTimeHM, todayStr } from "./utils/content";
@@ -72,6 +78,7 @@ export function App() {
   const [state, dispatch] = useReducer(feedReducer, initialFeedState);
 
   // 本地持久化偏好
+  const [view, setView] = useState<AppView>(() => loadView());
   const [rail, setRail] = useState<boolean>(() => loadRail());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [dense, setDense] = useState<boolean>(() => loadDense());
@@ -84,6 +91,7 @@ export function App() {
 
   // 界面交互状态
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mySync, setMySync] = useState<MySyncState | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [newKeys, setNewKeys] = useState<Set<string>>(() => new Set());
   const [pendingBelow, setPendingBelow] = useState(0);
@@ -121,6 +129,7 @@ export function App() {
   const todayDate = todayStr();
 
   // 同步本地偏好
+  useEffect(() => saveView(view), [view]);
   useEffect(() => saveRail(rail), [rail]);
   useEffect(() => {
     applyTheme(theme);
@@ -270,7 +279,8 @@ export function App() {
       if (!payload?.key) return;
       const targetKey = payload.key;
 
-      // 1. 清空搜索与可能阻挡目标卡片的筛选条件
+      // 1. 切回动态列表并清空搜索与可能阻挡目标卡片的筛选条件
+      setView("feed");
       setQuery("");
       setSearchDb(null);
       setSearchEngine(null);
@@ -321,7 +331,7 @@ export function App() {
   // 在目标卡片进入虚拟行后居中滚动定位
   useEffect(() => {
     const targetKey = pendingFocusKeyRef.current;
-    if (!targetKey) return;
+    if (!targetKey || view !== "feed") return;
     const scrolled = feedRef.current?.scrollToKey(targetKey);
     if (scrolled) {
       pendingFocusKeyRef.current = null;
@@ -330,7 +340,14 @@ export function App() {
       }, 90);
       return () => clearTimeout(t);
     }
-  }, [focusNonce, state.items, filter, toggledDates, searchDb]);
+  }, [focusNonce, view, state.items, filter, toggledDates, searchDb]);
+
+  // 从日报/我的切回动态流时恢复滚到底部（若正在执行通知定位则不覆盖）
+  useLayoutEffect(() => {
+    if (view === "feed" && state.loaded && !pendingFocusKeyRef.current) {
+      feedRef.current?.scrollToBottom(false);
+    }
+  }, [view, state.loaded]);
 
   // 收到新动态：去重追加、标记「新」、未读统计、底部跟随、按关注等级播放 1 声提示音
   const handleIncomingNew = useCallback((entries: MessageEntry[]) => {
@@ -419,8 +436,20 @@ export function App() {
         onDesktopChanged: (desktop) => {
           if (alive) dispatch({ type: "desktop", desktop });
         },
+        onMySync: (syncState) => {
+          if (alive) setMySync(syncState);
+        },
         onConnectionChange: (connected) => {
           if (alive) dispatch({ type: "connected", value: connected });
+        },
+        onReconnect: () => {
+          if (!alive) return;
+          transport
+            .getSnapshot({ limit: 300 })
+            .then((snap) => {
+              if (alive) dispatch({ type: "snapshot", data: snap });
+            })
+            .catch(() => {});
         },
       })
       .then((u) => {
@@ -678,6 +707,9 @@ export function App() {
       )}
 
       <TopBar
+        isDesktop={transport.isDesktop}
+        view={view}
+        onSwitchView={setView}
         rail={rail}
         onToggleRail={() => setRail((r) => !r)}
         status={state.status}
@@ -733,42 +765,65 @@ export function App() {
           <div className="banner">连接已断开，正在重连…</div>
         )}
 
-        <VirtualFeed
-          ref={feedRef}
-          loaded={state.loaded}
-          statusText={state.status.text}
-          totalItemsCount={state.items.length}
-          filteredItems={filteredItems}
-          hasMore={state.hasMore}
-          olderBusy={olderBusy}
-          todayDate={todayDate}
-          toggledDates={toggledDates}
-          onToggleDate={handleToggleDate}
-          colorOf={colorOf}
-          openKey={openKey}
-          onToggleOpen={handleToggleOpen}
-          newKeys={newKeys}
-          focusKey={state.focusKey}
-          dense={dense}
-          activeQuery={activeQuery}
-          searchDbCount={searchDb !== null ? searchDb.length : null}
-          searchEngine={searchEngine}
-          searchBusy={searchBusy}
-          onDbSearch={handleDbSearch}
-          onClearSearch={clearSearch}
-          onResetFilters={resetFilters}
-          onLoadOlder={loadOlder}
-          firstUnreadKey={firstUnreadKey}
-          dividerTime={dividerTime}
-          onClearDivider={handleClearDivider}
-          pendingBelow={pendingBelow}
-          onClearPendingBelow={handleClearPendingBelow}
-          stockDict={stockSnapshot.dict}
-          stockRegex={stockSnapshot.regex}
-          imageUrl={handleImageUrl}
-          onOpenImage={handleOpenImage}
-          onOpenExternal={handleOpenExternal}
-        />
+        {view === "summary" && state.loaded && (
+          <SummaryView
+            transport={transport}
+            users={state.users}
+            initialUser={filter.user}
+            toast={toast}
+          />
+        )}
+
+        {view === "mine" && state.loaded && (
+          <MineView
+            transport={transport}
+            syncEvent={mySync}
+            toast={toast}
+            stockDict={stockSnapshot.dict}
+            stockRegex={stockSnapshot.regex}
+            onOpenExternal={handleOpenExternal}
+          />
+        )}
+
+        <div className="feed-stage" hidden={view !== "feed"}>
+          <VirtualFeed
+            ref={feedRef}
+            active={view === "feed"}
+            loaded={state.loaded}
+            statusText={state.status.text}
+            totalItemsCount={state.items.length}
+            filteredItems={filteredItems}
+            hasMore={state.hasMore}
+            olderBusy={olderBusy}
+            todayDate={todayDate}
+            toggledDates={toggledDates}
+            onToggleDate={handleToggleDate}
+            colorOf={colorOf}
+            openKey={openKey}
+            onToggleOpen={handleToggleOpen}
+            newKeys={newKeys}
+            focusKey={state.focusKey}
+            dense={dense}
+            activeQuery={activeQuery}
+            searchDbCount={searchDb !== null ? searchDb.length : null}
+            searchEngine={searchEngine}
+            searchBusy={searchBusy}
+            onDbSearch={handleDbSearch}
+            onClearSearch={clearSearch}
+            onResetFilters={resetFilters}
+            onLoadOlder={loadOlder}
+            firstUnreadKey={firstUnreadKey}
+            dividerTime={dividerTime}
+            onClearDivider={handleClearDivider}
+            pendingBelow={pendingBelow}
+            onClearPendingBelow={handleClearPendingBelow}
+            stockDict={stockSnapshot.dict}
+            stockRegex={stockSnapshot.regex}
+            imageUrl={handleImageUrl}
+            onOpenImage={handleOpenImage}
+            onOpenExternal={handleOpenExternal}
+          />
+        </div>
       </main>
 
       {settingsOpen && (

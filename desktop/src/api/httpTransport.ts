@@ -1,6 +1,8 @@
-// HTTP/SSE 传输层（M2 局域网副屏预留 + 无 Tauri 环境下的纯浏览器安全降级壳）
+// M2 局域网副屏 HTTP/SSE 传输实现（同源 REST + EventSource 断线补漏 + 无后端降级）
 
 import type {
+  AiProfileInput,
+  AiSettingsResp,
   AppConfig,
   AppInfoResp,
   ConfigEventPayload,
@@ -8,19 +10,29 @@ import type {
   ControlMonitorResp,
   DesktopSettings,
   DesktopSettingsPatch,
+  GenerateSummaryResp,
   GetSnapshotParams,
+  GetSummaryResp,
+  LanServerStatus,
   LoadOlderParams,
   LoadOlderResp,
   ManageConfigParams,
   ManageConfigResp,
   MarketPayload,
   MessageEntry,
+  MyRepliesQueryReq,
+  MyRepliesResp,
+  MySyncReq,
+  MySyncResp,
+  MySyncState,
   ProbeUserParams,
   ProbeUserResp,
+  SaveAiSettingsReq,
   SearchMessagesParams,
   SearchMessagesResp,
   SnapshotPayload,
   StatusPayload,
+  TestAiResp,
 } from "../types/domain";
 import type { DitingEventHandlers, DitingTransport, UnlistenFn } from "./transport";
 
@@ -55,13 +67,21 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   window_state: null,
 };
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || data.ok === false) {
-    throw new Error(typeof data.error === "string" ? data.error : `HTTP ${res.status}`);
+    throw new Error(typeof data.error === "string" && data.error ? data.error : `HTTP ${res.status}`);
   }
   return data as unknown as T;
+}
+
+function postJson<T>(url: string, body: unknown): Promise<T> {
+  return requestJson<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
 }
 
 export function createHttpTransport(): DitingTransport {
@@ -69,15 +89,26 @@ export function createHttpTransport(): DitingTransport {
 
   return {
     kind: "http",
+    isDesktop: false,
 
     async getSnapshot(params?: GetSnapshotParams): Promise<SnapshotPayload> {
       const limit = params?.limit ?? 300;
       try {
-        const d = await fetchJson<Partial<SnapshotPayload>>(`/api/snapshot?limit=${limit}`);
+        const d = await requestJson<Partial<SnapshotPayload>>(`/api/snapshot?limit=${limit}`);
+        if (d.desktop) {
+          localDesktop = {
+            ...localDesktop,
+            ...d.desktop,
+            priority_sounds: {
+              ...localDesktop.priority_sounds,
+              ...(d.desktop.priority_sounds ?? {}),
+            },
+          };
+        }
         return {
           items: d.items ?? [],
-          has_more: !!d.has_more,
-          total_count: d.total_count ?? (d.items?.length ?? 0),
+          has_more: Boolean(d.has_more),
+          total_count: d.total_count ?? d.items?.length ?? 0,
           status: d.status ?? {
             text: "未连接后端",
             running: false,
@@ -88,17 +119,17 @@ export function createHttpTransport(): DitingTransport {
           users: d.users ?? [],
           groups: d.groups ?? [],
           config: { ...DEFAULT_APP_CONFIG, ...(d.config ?? {}) },
-          desktop: { ...localDesktop, ...(d.desktop ?? {}) },
+          desktop: { ...localDesktop },
           market: d.market ?? null,
         };
       } catch {
-        // 无后端时的浏览器预览降级空快照，防止 vite dev 白屏崩溃
+        // 无后端时的纯浏览器安全降级快照（避免 vite dev 白屏）
         return {
           items: [],
           has_more: false,
           total_count: 0,
           status: {
-            text: "离线预览",
+            text: "未连接",
             running: false,
             last_check: "",
             last_success_at: null,
@@ -119,7 +150,13 @@ export function createHttpTransport(): DitingTransport {
         limit: String(params.limit ?? 200),
       });
       if (params.before_key) q.set("before_key", params.before_key);
-      return fetchJson<LoadOlderResp>(`/api/items?${q.toString()}`);
+      const d = await requestJson<{ items?: MessageEntry[]; has_more?: boolean }>(
+        `/api/items?${q.toString()}`,
+      );
+      return {
+        items: d.items ?? [],
+        has_more: Boolean(d.has_more),
+      };
     },
 
     async searchMessages(params: SearchMessagesParams): Promise<SearchMessagesResp> {
@@ -130,9 +167,11 @@ export function createHttpTransport(): DitingTransport {
       if (params.user) q.set("user", params.user);
       if (params.date_from) q.set("from", params.date_from);
       if (params.date_to) q.set("to", params.date_to);
-      const d = await fetchJson<{ items?: MessageEntry[]; count?: number; engine?: "fts5" | "like" }>(
-        `/api/search?${q.toString()}`,
-      );
+      const d = await requestJson<{
+        items?: MessageEntry[];
+        count?: number;
+        engine?: "fts5" | "like";
+      }>(`/api/search?${q.toString()}`);
       const items = d.items ?? [];
       return {
         items,
@@ -143,23 +182,23 @@ export function createHttpTransport(): DitingTransport {
 
     async getItemByKey(key: string): Promise<MessageEntry | null> {
       try {
-        return await fetchJson<MessageEntry | null>(`/api/items/${encodeURIComponent(key)}`);
+        const d = await requestJson<{ item?: MessageEntry | null } & Partial<MessageEntry>>(
+          `/api/items/${encodeURIComponent(key)}`,
+        );
+        if ("item" in d) return d.item ?? null;
+        return d.key ? (d as MessageEntry) : null;
       } catch {
         return null;
       }
     },
 
-    async controlMonitor(params: ControlMonitorParams): Promise<ControlMonitorResp> {
-      return fetchJson<ControlMonitorResp>("/api/control", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-      });
+    controlMonitor(params: ControlMonitorParams): Promise<ControlMonitorResp> {
+      return postJson<ControlMonitorResp>("/api/control", params);
     },
 
     async probeUser(params: ProbeUserParams): Promise<ProbeUserResp> {
       const q = new URLSearchParams({ uid: params.uid, source: params.source });
-      const d = await fetchJson<{ user?: ProbeUserResp; uid?: string; name?: string }>(
+      const d = await requestJson<{ user?: ProbeUserResp; uid?: string; name?: string }>(
         `/api/probe_user?${q.toString()}`,
       );
       if (d.user) return d.user;
@@ -167,18 +206,34 @@ export function createHttpTransport(): DitingTransport {
     },
 
     async manageConfig(params: ManageConfigParams): Promise<ManageConfigResp> {
-      return fetchJson<ManageConfigResp>("/api/users/manage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-      });
+      const d = await postJson<Partial<ManageConfigResp>>("/api/users/manage", params);
+      if (d.users && d.groups && d.config) {
+        return { users: d.users, groups: d.groups, config: d.config };
+      }
+      // 兼容仅返回 { ok: true } 的后端，回拉一次快照对齐配置
+      const snap = await this.getSnapshot({ limit: 1 });
+      return { users: snap.users, groups: snap.groups, config: snap.config };
     },
 
     async getDesktopSettings(): Promise<DesktopSettings> {
+      try {
+        const d = await requestJson<Partial<DesktopSettings>>("/api/desktop/settings");
+        localDesktop = {
+          ...localDesktop,
+          ...d,
+          priority_sounds: {
+            ...localDesktop.priority_sounds,
+            ...(d.priority_sounds ?? {}),
+          },
+        };
+      } catch {
+        // 忽略只读获取失败
+      }
       return { ...localDesktop };
     },
 
     async updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings> {
+      // 浏览器端仅保留本地声音/音量偏好，桌面原生设置只在 Tauri 端落盘
       localDesktop = {
         ...localDesktop,
         ...patch,
@@ -196,7 +251,7 @@ export function createHttpTransport(): DitingTransport {
     },
 
     async setUnreadBadge(_count: number): Promise<void> {
-      // 浏览器降级模式无需调用系统托盘角标
+      // 浏览器端无系统托盘角标
     },
 
     async openExternalUrl(url: string): Promise<void> {
@@ -212,15 +267,65 @@ export function createHttpTransport(): DitingTransport {
 
     async getAppInfo(): Promise<AppInfoResp> {
       try {
-        return await fetchJson<AppInfoResp>("/api/info");
+        return await requestJson<AppInfoResp>("/api/info");
       } catch {
         return {
           version: "0.1.0",
           data_dir: "",
-          mock: true,
+          mock: false,
           lan_urls: [],
         };
       }
+    },
+
+    // ---------- M2 REST 接口 ----------
+
+    getAiSettings(): Promise<AiSettingsResp> {
+      return requestJson<AiSettingsResp>("/api/ai/settings");
+    },
+
+    saveAiSettings(req: SaveAiSettingsReq): Promise<AiSettingsResp> {
+      return postJson<AiSettingsResp>("/api/ai/settings", req);
+    },
+
+    testAiConnection(profile: AiProfileInput): Promise<TestAiResp> {
+      return postJson<TestAiResp>("/api/ai/test", { profile });
+    },
+
+    getAiSummary(name: string, date: string): Promise<GetSummaryResp> {
+      const q = new URLSearchParams({ name, date });
+      return requestJson<GetSummaryResp>(`/api/ai/summary?${q.toString()}`);
+    },
+
+    generateAiSummary(
+      name: string,
+      date: string,
+      force = false,
+    ): Promise<GenerateSummaryResp> {
+      return postJson<GenerateSummaryResp>("/api/ai/summary", { name, date, force });
+    },
+
+    queryMyReplies(params?: MyRepliesQueryReq): Promise<MyRepliesResp> {
+      const q = new URLSearchParams();
+      if (params?.q) q.set("q", params.q);
+      if (params?.to) q.set("to", params.to);
+      if (params?.before) q.set("before", params.before);
+      if (params?.before_key) q.set("before_key", params.before_key);
+      if (params?.limit) q.set("limit", String(params.limit));
+      const qs = q.toString();
+      return requestJson<MyRepliesResp>(`/api/my/replies${qs ? `?${qs}` : ""}`);
+    },
+
+    syncMyReplies(req?: MySyncReq): Promise<MySyncResp> {
+      return postJson<MySyncResp>("/api/my/sync", req ?? {});
+    },
+
+    async toggleLanServer(enabled: boolean, port?: number): Promise<LanServerStatus> {
+      return {
+        running: enabled,
+        port: port ?? localDesktop.lan_port,
+        urls: [],
+      };
     },
 
     async subscribe(handlers: DitingEventHandlers): Promise<UnlistenFn> {
@@ -228,19 +333,29 @@ export function createHttpTransport(): DitingTransport {
         handlers.onConnectionChange?.(false);
         return () => {};
       }
+
       let es: EventSource | null = null;
       let alive = true;
+      let everOpened = false;
+
       try {
         es = new EventSource("/api/events");
         es.onopen = () => {
-          if (alive) handlers.onConnectionChange?.(true);
+          if (!alive) return;
+          handlers.onConnectionChange?.(true);
+          if (everOpened) {
+            // SSE 断线重连后通知上层重新拉取快照合并补漏
+            handlers.onReconnect?.();
+          }
+          everOpened = true;
         };
         es.onerror = () => {
           if (alive) handlers.onConnectionChange?.(false);
         };
-        const bind = <T>(name: string, fn?: (payload: T) => void) => {
+
+        const bind = <T>(eventName: string, fn?: (payload: T) => void) => {
           if (!fn || !es) return;
-          es.addEventListener(name, (ev) => {
+          es.addEventListener(eventName, (ev) => {
             if (!alive) return;
             try {
               fn(JSON.parse((ev as MessageEvent).data) as T);
@@ -249,12 +364,14 @@ export function createHttpTransport(): DitingTransport {
             }
           });
         };
+
         bind<MessageEntry[]>("history", handlers.onHistory);
         bind<MessageEntry[]>("new", handlers.onNew);
         bind<StatusPayload>("status", handlers.onStatus);
         bind<MarketPayload>("market", handlers.onMarket);
         bind<ConfigEventPayload>("config", handlers.onConfig);
         bind<Record<string, unknown>>("cleared", () => handlers.onCleared?.());
+        bind<MySyncState>("my_sync", handlers.onMySync);
       } catch {
         handlers.onConnectionChange?.(false);
       }

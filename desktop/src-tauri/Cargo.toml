@@ -45,6 +45,13 @@ rand = "0.8"
 url = "2"
 indexmap = { version = "2", features = ["serde"] }
 
+# M2 可选局域网副屏 HTTP/SSE 服务与静态资源内嵌
+axum = "0.8"
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+rust-embed = "8"
+mime_guess = "2"
+
 [features]
 # 用于命令行直接 `cargo build --release --features custom-protocol` 打包内置 frontendDist
 custom-protocol = ["tauri/custom-protocol"]

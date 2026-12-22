@@ -1,11 +1,14 @@
-// 顶部工具栏：品牌、状态胶囊、搜索框、置顶图钉、声音、紧凑模式、三态主题、启停监控、设置
+// 顶部工具栏：品牌、状态胶囊、搜索框、三视图切换、置顶图钉、声音、紧凑模式、三态主题、启停监控、设置
 
 import React, { useEffect, useState, type RefObject } from "react";
 import { THEME_LABELS } from "../store/prefs";
-import type { StatusPayload, ThemeMode } from "../types/domain";
+import type { AppView, StatusPayload, ThemeMode } from "../types/domain";
 import { Icons } from "./Icons";
 
 export interface TopBarProps {
+  isDesktop: boolean;
+  view: AppView;
+  onSwitchView: (view: AppView) => void;
   rail: boolean;
   onToggleRail: () => void;
   status: StatusPayload;
@@ -38,6 +41,9 @@ function themeIcon(theme: ThemeMode) {
 }
 
 export const TopBar = React.memo(function TopBar({
+  isDesktop,
+  view,
+  onSwitchView,
   rail,
   onToggleRail,
   status,
@@ -72,13 +78,14 @@ export const TopBar = React.memo(function TopBar({
   }, [menuOpen]);
 
   const healthState = status.health?.state;
-  const dotClass = !connected || !status.running
-    ? "paused"
-    : healthState === "down"
-      ? "err"
-      : healthState === "degraded"
-        ? "warn"
-        : "";
+  const dotClass =
+    !connected || !status.running
+      ? "paused"
+      : healthState === "down"
+        ? "err"
+        : healthState === "degraded"
+          ? "warn"
+          : "";
 
   const statusLabel = !connected
     ? "已断开"
@@ -113,39 +120,81 @@ export const TopBar = React.memo(function TopBar({
         {status.mode === "mock" && <span className="mock-tag">模拟</span>}
       </div>
 
-      <div className="search-wrap">
-        <span className="search-icon">{Icons.search}</span>
-        <input
-          ref={searchInputRef}
-          className="search-input"
-          placeholder="搜索..."
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onDbSearch();
-            if (e.key === "Escape") {
-              onClearSearch();
-              searchInputRef.current?.blur();
-            }
-          }}
-        />
-        {query && (
-          <button className="search-clear" title="清空" onClick={onClearSearch}>
-            {Icons.x}
-          </button>
-        )}
-      </div>
+      {view === "feed" && (
+        <div className="search-wrap">
+          <span className="search-icon">{Icons.search}</span>
+          <input
+            ref={searchInputRef}
+            className="search-input"
+            placeholder="搜索..."
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onDbSearch();
+              if (e.key === "Escape") {
+                onClearSearch();
+                searchInputRef.current?.blur();
+              }
+            }}
+          />
+          {query && (
+            <button className="search-clear" title="清空" onClick={onClearSearch}>
+              {Icons.x}
+            </button>
+          )}
+        </div>
+      )}
 
       <span className="spacer" />
 
-      <div className="tb-actions">
+      <div className="view-seg" role="tablist" aria-label="视图切换">
         <button
-          className={`btn quiet only-wide${alwaysOnTop ? " pin-on" : ""}`}
-          title={alwaysOnTop ? "取消置顶" : "窗口置顶"}
-          onClick={onToggleAlwaysOnTop}
+          type="button"
+          role="tab"
+          aria-selected={view === "feed"}
+          className={view === "feed" ? "on" : ""}
+          title="动态"
+          onClick={() => onSwitchView("feed")}
         >
-          {Icons.pin}
+          {Icons.rows}
+          <span>动态</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "summary"}
+          className={view === "summary" ? "on" : ""}
+          title="日报"
+          disabled={!loaded}
+          onClick={() => onSwitchView("summary")}
+        >
+          {Icons.doc}
+          <span>日报</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "mine"}
+          className={view === "mine" ? "on" : ""}
+          title="我的"
+          disabled={!loaded}
+          onClick={() => onSwitchView("mine")}
+        >
+          {Icons.chat}
+          <span>我的</span>
+        </button>
+      </div>
+
+      <div className="tb-actions">
+        {isDesktop && (
+          <button
+            className={`btn quiet only-wide${alwaysOnTop ? " pin-on" : ""}`}
+            title={alwaysOnTop ? "取消置顶" : "窗口置顶"}
+            onClick={onToggleAlwaysOnTop}
+          >
+            {Icons.pin}
+          </button>
+        )}
 
         <button
           className={`btn quiet only-wide${soundEnabled ? "" : " muted"}`}
@@ -214,15 +263,17 @@ export const TopBar = React.memo(function TopBar({
           </button>
           {menuOpen && (
             <div className="menu" onClick={(e) => e.stopPropagation()}>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  onToggleAlwaysOnTop();
-                }}
-              >
-                {Icons.pin}
-                {alwaysOnTop ? "取消置顶" : "窗口置顶"}
-              </button>
+              {isDesktop && (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleAlwaysOnTop();
+                  }}
+                >
+                  {Icons.pin}
+                  {alwaysOnTop ? "取消置顶" : "窗口置顶"}
+                </button>
+              )}
               <button
                 onClick={() => {
                   setMenuOpen(false);

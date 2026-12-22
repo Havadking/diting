@@ -7,7 +7,9 @@
 //! - 完整支持 `--mock` 全离线模式与真实便携模式。
 
 pub mod mock;
+pub mod my_sync;
 pub mod scheduler;
+pub mod summary;
 pub mod tts;
 
 use std::collections::HashSet;
@@ -21,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::{
     app_config, apply_desktop_settings_patch, apply_manage_config, list_groups, list_users,
-    load_desktop_settings, load_raw_config, manage_config, save_desktop_settings,
+    load_desktop_settings, load_raw_config, manage_config, save_desktop_settings, save_raw_config,
 };
 use crate::crawler::guba::probe_guba_user;
 use crate::crawler::images::{
@@ -36,7 +38,14 @@ use crate::engine::mock::{
     build_initial_mock_items, default_mock_config, ensure_mock_images, probe_mock_user,
     run_mock_poll_loop, spawn_mock_market_loop,
 };
+use crate::engine::my_sync::{
+    MyRepliesQueryReq, MyRepliesResp, MySyncManager, MySyncReq, MySyncResp, MySyncState,
+};
 use crate::engine::scheduler::{process_emit, run_live_loop, EmitDecision, MAX_ROWS};
+use crate::engine::summary::{
+    AiService, AiSettingsResp, GenerateSummaryReq, GenerateSummaryResp, GetSummaryResp,
+    SaveAiSettingsReq, TestAiReq, TestAiResp,
+};
 use crate::engine::tts::TtsManager;
 use crate::error::{AppError, AppResult};
 use crate::models::{
@@ -60,6 +69,7 @@ pub enum EngineEvent {
     Config(ConfigEventPayload),
     Cleared,
     DesktopChanged(DesktopSettings),
+    MySync(MySyncState),
     Toast {
         title: String,
         body: String,
@@ -92,11 +102,13 @@ pub(crate) struct EngineShared {
     pub db: Arc<Database>,
     pub http: HttpClient,
     pub tts: TtsManager,
+    pub ai: AiService,
+    pub my_sync: MySyncManager,
     pub prefetcher: Option<ImagePrefetcher>,
     pub bg_cancel: CancellationToken,
     pub tx: broadcast::Sender<EngineEvent>,
 
-    raw_config: RwLock<RawConfigFile>,
+    raw_config: Arc<RwLock<RawConfigFile>>,
     desktop: RwLock<DesktopSettings>,
     market_latest: Arc<RwLock<Option<MarketPayload>>>,
     _live_market: Option<MarketFeed>,
@@ -394,6 +406,45 @@ impl MonitorEngine {
         let bg_cancel = CancellationToken::new();
         let (tx, _) = broadcast::channel::<EngineEvent>(EVENT_CHANNEL_CAP);
 
+        let initial_my_uid = if mock_mode {
+            String::new()
+        } else {
+            raw_cfg.my_uid.clone().unwrap_or_default()
+        };
+        let raw_config_lock = Arc::new(RwLock::new(raw_cfg));
+
+        let ai = AiService::new(
+            paths.config_path(),
+            Arc::clone(&db),
+            http.clone(),
+            mock_mode,
+        );
+        let my_sync = {
+            let tx_sync = tx.clone();
+            let cfg_path = paths.config_path();
+            let raw_lock = Arc::clone(&raw_config_lock);
+            let is_mock = mock_mode;
+            MySyncManager::new(
+                Arc::clone(&db),
+                http.clone(),
+                mock_mode,
+                initial_my_uid,
+                move |sync_state| {
+                    let _ = tx_sync.send(EngineEvent::MySync(sync_state));
+                },
+                move |new_uid| {
+                    if is_mock {
+                        return Ok(());
+                    }
+                    let mut raw = load_raw_config(&cfg_path)?;
+                    raw.my_uid = Some(new_uid.to_string());
+                    save_raw_config(&cfg_path, &raw)?;
+                    *raw_lock.write().expect("raw_config 锁中毒") = raw;
+                    Ok(())
+                },
+            )
+        };
+
         // 后台异步触发老库 FTS5 回填（不阻塞启动首屏）
         if !db.is_fts_ready() {
             let db_bg = Arc::clone(&db);
@@ -451,10 +502,12 @@ impl MonitorEngine {
             db,
             http,
             tts,
+            ai,
+            my_sync,
             prefetcher,
             bg_cancel,
             tx,
-            raw_config: RwLock::new(raw_cfg),
+            raw_config: raw_config_lock,
             desktop: RwLock::new(desktop),
             market_latest,
             _live_market: live_market,
@@ -803,10 +856,55 @@ impl MonitorEngine {
         }
     }
 
-    /// 优雅关闭：停止轮询、停止大盘/预取、终止 TTS、刷盘 `state.json` 并清理 mock 临时目录。
+    /// 读取脱敏后的 AI 接口配置与提示词设置。
+    pub fn get_ai_settings(&self) -> AppResult<AiSettingsResp> {
+        self.shared.ai.get_settings()
+    }
+
+    /// 保存 AI 接口配置与提示词（未传新 Key 的配置项保留原有明文 Key）。
+    pub fn save_ai_settings(&self, req: SaveAiSettingsReq) -> AppResult<AiSettingsResp> {
+        let resp = self.shared.ai.save_settings(req)?;
+        if !self.shared.mock_mode {
+            if let Ok(fresh) = load_raw_config(&self.shared.paths.config_path()) {
+                *self.shared.raw_config.write().expect("raw_config 锁中毒") = fresh;
+            }
+        }
+        Ok(resp)
+    }
+
+    /// 测试指定 AI 接口配置连通性。
+    pub async fn test_ai_connection(&self, req: TestAiReq) -> AppResult<TestAiResp> {
+        self.shared.ai.test_connection(req).await
+    }
+
+    /// 查询某博主某日缓存日报、当天有效动态条数与当日已完成列表。
+    pub fn get_ai_summary(&self, name: &str, date: &str) -> AppResult<GetSummaryResp> {
+        self.shared.ai.get_summary(name, date)
+    }
+
+    /// 生成（或强制重新生成）某博主某日 AI 日报。
+    pub async fn generate_ai_summary(
+        &self,
+        req: GenerateSummaryReq,
+    ) -> AppResult<GenerateSummaryResp> {
+        self.shared.ai.generate_summary(req).await
+    }
+
+    /// 查询本地「我的评论」历史与筛选统计。
+    pub fn query_my_replies(&self, req: MyRepliesQueryReq) -> AppResult<MyRepliesResp> {
+        self.shared.my_sync.query_replies(&req)
+    }
+
+    /// 启动/续翻/全量重翻/取消「我的评论」同步任务。
+    pub fn sync_my_replies(&self, req: MySyncReq) -> AppResult<MySyncResp> {
+        self.shared.my_sync.handle_sync(&req)
+    }
+
+    /// 优雅关闭：停止轮询、停止大盘/预取、终止 TTS 与我的评论同步、刷盘 `state.json` 并清理 mock 临时目录。
     pub fn shutdown(&self) {
         self.stop();
         self.shared.bg_cancel.cancel();
+        self.shared.my_sync.shutdown();
         self.shared.tts.shutdown();
         self.shared.flush_state_if_dirty();
         self.shared.paths.cleanup_if_mock();

@@ -7,6 +7,8 @@
 //! - 通过 `schema_meta` 标记避免重复回填，支持启动后后台异步回填并通过 `AtomicBool` 指示就绪状态。
 
 pub mod messages;
+pub mod my_replies;
+pub mod summaries;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
