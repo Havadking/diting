@@ -26,6 +26,7 @@
 !/config.example.json
 !/docs/
 !/docs/screenshot.png
+!/desktop/
 
 # —— 即使被放行也要排除的（含密钥/隐私/运行时产物）——
 config.json
@@ -35,3 +36,7 @@ images/
 *.log
 _preview.png
 __pycache__/
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
