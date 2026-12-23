@@ -209,7 +209,7 @@ pub fn update_desktop_settings(
         .engine
         .update_desktop_settings(patch)
         .map_err(String::from)?;
-    state.sync_tray_checks(&next);
+    state.sync_tray_checks(&app, &next);
     Ok(next)
 }
 
@@ -226,14 +226,18 @@ pub fn set_always_on_top(
         .set_always_on_top_setting(enabled)
         .map_err(String::from)?;
     let current = state.engine.desktop_settings();
-    state.sync_tray_checks(&current);
+    state.sync_tray_checks(&app, &current);
     Ok(result)
 }
 
 /// 同步系统托盘未读计数徽标与 Tooltip。
 #[tauri::command(rename_all = "snake_case")]
-pub fn set_unread_badge(state: State<'_, AppState>, count: u32) -> Result<(), String> {
-    state.set_unread_count(count);
+pub fn set_unread_badge(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    count: u32,
+) -> Result<(), String> {
+    state.set_unread_count(&app, count);
     Ok(())
 }
 

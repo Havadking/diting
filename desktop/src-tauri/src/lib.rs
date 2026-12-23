@@ -121,42 +121,47 @@ impl AppState {
         }
     }
 
-    pub fn set_unread_count(&self, count: u32) {
+    pub fn set_unread_count(&self, app: &AppHandle, count: u32) {
         self.unread_count.store(count, Ordering::Relaxed);
-        self.refresh_tray_status(self.engine.is_running());
+        self.refresh_tray_status(app, self.engine.is_running());
     }
 
-    pub fn add_unread(&self, delta: u32) {
+    pub fn add_unread(&self, app: &AppHandle, delta: u32) {
         if delta == 0 {
             return;
         }
-        let next = self
-            .unread_count
-            .fetch_add(delta, Ordering::Relaxed)
-            .saturating_add(delta);
-        if let Ok(guard) = self.tray.lock() {
-            if let Some(ref tray) = *guard {
-                tray.update_status(self.engine.is_running(), next);
-            }
-        }
+        self.unread_count.fetch_add(delta, Ordering::Relaxed);
+        self.refresh_tray_status(app, self.engine.is_running());
     }
 
-    pub fn refresh_tray_status(&self, running: bool) {
-        let unread = self.unread_count.load(Ordering::Relaxed);
-        if let Ok(guard) = self.tray.lock() {
-            if let Some(ref tray) = *guard {
-                tray.update_status(running, unread);
-            }
-        }
+    /// 始终投递到主线程更新托盘图标与菜单，避免后台线程持 `tray` 锁时与主线程 `WindowEvent::Focused` 发生 AB-BA 死锁。
+    pub fn refresh_tray_status(&self, app: &AppHandle, running: bool) {
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = app_c.state::<AppState>();
+            let unread = st.unread_count.load(Ordering::Relaxed);
+            if let Ok(guard) = st.tray.lock() {
+                if let Some(ref tray) = *guard {
+                    tray.update_status(running, unread);
+                }
+            };
+        });
     }
 
-    pub fn sync_tray_checks(&self, settings: &DesktopSettings) {
+    /// 始终投递到主线程同步托盘勾选状态，彻底杜绝跨线程调用 Win32 菜单 API 导致的界面假死。
+    pub fn sync_tray_checks(&self, app: &AppHandle, settings: &DesktopSettings) {
+        let always_on_top = settings.always_on_top;
         let muted = !settings.notify_enabled && !settings.sound_enabled;
-        if let Ok(guard) = self.tray.lock() {
-            if let Some(ref tray) = *guard {
-                tray.sync_checks(settings.always_on_top, muted, settings.autostart);
-            }
-        }
+        let autostart = settings.autostart;
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = app_c.state::<AppState>();
+            if let Ok(guard) = st.tray.lock() {
+                if let Some(ref tray) = *guard {
+                    tray.sync_checks(always_on_top, muted, autostart);
+                }
+            };
+        });
     }
 
     /// 同步 Windows 开机自启注册表项（`--mock` 模式下跳过真实写入，避免污染本机环境）。
@@ -249,7 +254,7 @@ fn handle_tray_action(app: &AppHandle, action: TrayAction) {
     match action {
         TrayAction::ShowWindow => {
             window::bring_to_front(app);
-            state.set_unread_count(0);
+            state.set_unread_count(app, 0);
         }
         TrayAction::ToggleRunning => {
             if state.engine.is_running() {
@@ -264,7 +269,7 @@ fn handle_tray_action(app: &AppHandle, action: TrayAction) {
                 && state.engine.set_always_on_top_setting(next).is_ok()
             {
                 let current = state.engine.desktop_settings();
-                state.sync_tray_checks(&current);
+                state.sync_tray_checks(app, &current);
             }
         }
         TrayAction::ToggleMute => {
@@ -284,7 +289,7 @@ fn handle_tray_action(app: &AppHandle, action: TrayAction) {
                 }
             };
             if let Ok(updated) = state.engine.update_desktop_settings(patch) {
-                state.sync_tray_checks(&updated);
+                state.sync_tray_checks(app, &updated);
             }
         }
         TrayAction::ToggleAutostart => {
@@ -296,13 +301,13 @@ fn handle_tray_action(app: &AppHandle, action: TrayAction) {
                         ..Default::default()
                     };
                     if let Ok(updated) = state.engine.update_desktop_settings(patch) {
-                        state.sync_tray_checks(&updated);
+                        state.sync_tray_checks(app, &updated);
                     }
                 }
                 Err(e) => {
                     tracing::warn!("托盘切换开机自启失败：{}", e);
                     let current = state.engine.desktop_settings();
-                    state.sync_tray_checks(&current);
+                    state.sync_tray_checks(app, &current);
                 }
             }
         }
@@ -339,11 +344,11 @@ fn spawn_event_bridge(app: AppHandle, engine: MonitorEngine) {
                                 })
                                 .unwrap_or(false);
                             if !main_active && count > 0 {
-                                state.add_unread(count);
+                                state.add_unread(&app, count);
                             }
                         }
                         EngineEvent::Status(status) => {
-                            state.refresh_tray_status(status.running);
+                            state.refresh_tray_status(&app, status.running);
                             let _ = app.emit("diting:status", &status);
                         }
                         EngineEvent::Market(market) => {
@@ -356,7 +361,7 @@ fn spawn_event_bridge(app: AppHandle, engine: MonitorEngine) {
                             let _ = app.emit("diting:cleared", serde_json::json!({}));
                         }
                         EngineEvent::DesktopChanged(settings) => {
-                            state.sync_tray_checks(&settings);
+                            state.sync_tray_checks(&app, &settings);
                             let _ = app.emit("diting:desktop_changed", &settings);
                         }
                         EngineEvent::MySync(sync_state) => {
@@ -481,7 +486,7 @@ pub fn run() {
                     WindowEvent::Focused(true) => {
                         if win_ref.is_visible().unwrap_or(false) {
                             let st = win_handle.state::<AppState>();
-                            st.set_unread_count(0);
+                            st.set_unread_count(&win_handle, 0);
                         }
                     }
                     WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
