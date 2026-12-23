@@ -17,6 +17,7 @@ import {
   applyWebZoom,
   clampUiZoom,
   loadCollapsedDates,
+  loadDefaultExpanded,
   loadDense,
   loadDividerTime,
   loadFilter,
@@ -29,6 +30,7 @@ import {
   loadWebZoom,
   nextTheme,
   saveCollapsedDates,
+  saveDefaultExpanded,
   saveDense,
   saveDividerTime,
   saveFilter,
@@ -87,6 +89,7 @@ export function App() {
   const [rail, setRail] = useState<boolean>(() => loadRail());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [dense, setDense] = useState<boolean>(() => loadDense());
+  const [defaultExpanded, setDefaultExpanded] = useState<boolean>(() => loadDefaultExpanded());
   const [showMarket, setShowMarket] = useState<boolean>(() => loadShowMarket());
   const [webZoom, setWebZoom] = useState<number>(() => loadWebZoom());
   const [filter, setFilter] = useState<FilterState>(() => loadFilter());
@@ -99,6 +102,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mySync, setMySync] = useState<MySyncState | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [collapsedKeys, setCollapsedKeys] = useState<Set<string>>(() => new Set());
   const [newKeys, setNewKeys] = useState<Set<string>>(() => new Set());
   const [pendingBelow, setPendingBelow] = useState(0);
   const [olderBusy, setOlderBusy] = useState(false);
@@ -142,6 +146,7 @@ export function App() {
     saveTheme(theme);
   }, [theme]);
   useEffect(() => saveDense(dense), [dense]);
+  useEffect(() => saveDefaultExpanded(defaultExpanded), [defaultExpanded]);
   useEffect(() => saveShowMarket(showMarket), [showMarket]);
   useEffect(() => {
     if (!transport.isDesktop) {
@@ -367,6 +372,12 @@ export function App() {
 
       // 4. 展开该卡片并触发 3 秒脉冲高亮
       setOpenKey(targetKey);
+      setCollapsedKeys((prev) => {
+        if (!prev.has(targetKey)) return prev;
+        const next = new Set(prev);
+        next.delete(targetKey);
+        return next;
+      });
       dispatch({ type: "set_focus", key: targetKey });
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
       focusTimerRef.current = setTimeout(() => {
@@ -663,9 +674,27 @@ export function App() {
     [todayDate],
   );
 
-  const handleToggleOpen = useCallback((key: string) => {
-    setOpenKey((cur) => (cur === key ? null : key));
+  const handleToggleDefaultExpanded = useCallback(() => {
+    setDefaultExpanded((v) => !v);
+    setOpenKey(null);
+    setCollapsedKeys(new Set());
   }, []);
+
+  const handleToggleOpen = useCallback(
+    (key: string) => {
+      if (defaultExpanded) {
+        setCollapsedKeys((prev) => {
+          const next = new Set(prev);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          return next;
+        });
+      } else {
+        setOpenKey((cur) => (cur === key ? null : key));
+      }
+    },
+    [defaultExpanded],
+  );
 
   const handleOpenImage = useCallback((images: string[], index: number) => {
     setLightbox({ images, index });
@@ -790,6 +819,8 @@ export function App() {
         onToggleSound={handleToggleSound}
         dense={dense}
         onToggleDense={() => setDense((d) => !d)}
+        defaultExpanded={defaultExpanded}
+        onToggleDefaultExpanded={handleToggleDefaultExpanded}
         theme={theme}
         onCycleTheme={handleCycleTheme}
         showMarket={showMarket}
@@ -858,6 +889,8 @@ export function App() {
             onToggleDate={handleToggleDate}
             colorOf={colorOf}
             openKey={openKey}
+            defaultExpanded={defaultExpanded}
+            collapsedKeys={collapsedKeys}
             onToggleOpen={handleToggleOpen}
             newKeys={newKeys}
             focusKey={state.focusKey}

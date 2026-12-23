@@ -27,6 +27,8 @@ export interface TopBarProps {
   onToggleSound: () => void;
   dense: boolean;
   onToggleDense: () => void;
+  defaultExpanded: boolean;
+  onToggleDefaultExpanded: () => void;
   theme: ThemeMode;
   onCycleTheme: () => void;
   showMarket: boolean;
@@ -63,6 +65,8 @@ export const TopBar = React.memo(function TopBar({
   onToggleSound,
   dense,
   onToggleDense,
+  defaultExpanded,
+  onToggleDefaultExpanded,
   theme,
   onCycleTheme,
   showMarket,
@@ -211,11 +215,23 @@ export const TopBar = React.memo(function TopBar({
         </button>
 
         <button
+          type="button"
           className={`btn quiet only-wide${dense ? " active" : ""}`}
+          aria-pressed={dense}
           title={dense ? "标准模式" : "紧凑模式"}
           onClick={onToggleDense}
         >
           {dense ? Icons.cards : Icons.rows}
+        </button>
+
+        <button
+          type="button"
+          className={`btn quiet only-wide${defaultExpanded ? " active" : ""}`}
+          aria-pressed={defaultExpanded}
+          title={defaultExpanded ? "默认展开：开" : "默认展开：关"}
+          onClick={onToggleDefaultExpanded}
+        >
+          {defaultExpanded ? Icons.collapseAll : Icons.expandAll}
         </button>
 
         <button
@@ -290,6 +306,7 @@ export const TopBar = React.memo(function TopBar({
                 {soundEnabled ? "提示音：开" : "提示音：关"}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setMenuOpen(false);
                   onToggleDense();
@@ -297,6 +314,16 @@ export const TopBar = React.memo(function TopBar({
               >
                 {dense ? Icons.cards : Icons.rows}
                 {dense ? "标准模式" : "紧凑模式"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleDefaultExpanded();
+                }}
+              >
+                {defaultExpanded ? Icons.collapseAll : Icons.expandAll}
+                {defaultExpanded ? "默认展开：开" : "默认展开：关"}
               </button>
               <button
                 onClick={() => {

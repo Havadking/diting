@@ -6,6 +6,7 @@ const KEYS = {
   rail: "diting.rail",
   theme: "diting.theme",
   dense: "diting.dense",
+  defaultExpanded: "diting.defaultExpanded",
   market: "diting.market",
   view: "diting.view",
   filter: "diting.filter",
@@ -115,6 +116,14 @@ export function loadDense(): boolean {
 
 export function saveDense(dense: boolean): void {
   writeJson(KEYS.dense, dense);
+}
+
+export function loadDefaultExpanded(): boolean {
+  return Boolean(readJson<boolean>(KEYS.defaultExpanded, false));
+}
+
+export function saveDefaultExpanded(expanded: boolean): void {
+  writeJson(KEYS.defaultExpanded, expanded);
 }
 
 export function loadShowMarket(): boolean {

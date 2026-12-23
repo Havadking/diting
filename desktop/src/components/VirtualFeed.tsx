@@ -53,6 +53,8 @@ export interface VirtualFeedProps {
   onToggleDate: (date: string) => void;
   colorOf: (name: string) => string | undefined;
   openKey: string | null;
+  defaultExpanded: boolean;
+  collapsedKeys: Set<string>;
   onToggleOpen: (key: string) => void;
   newKeys: Set<string>;
   focusKey: string | null;
@@ -98,6 +100,8 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
     onToggleDate,
     colorOf,
     openKey,
+    defaultExpanded,
+    collapsedKeys,
     onToggleOpen,
     newKeys,
     focusKey,
@@ -235,10 +239,10 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
         case "unread":
           return 38;
         case "card": {
-          const isOpen = openKey === row.item.key;
+          const isOpen = defaultExpanded;
           const imgCount = row.item.images?.length ?? 0;
           if (dense && !isOpen) {
-            return imgCount > 0 ? 102 : 58;
+            return imgCount > 0 ? 102 : 68;
           }
           let h = isOpen ? 168 : 108;
           if (imgCount > 0) h += isOpen ? 190 : 104;
@@ -247,14 +251,16 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
         }
       }
     },
-    [rows, dense, openKey],
+    [rows, dense, defaultExpanded],
   );
+
+  const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize,
-    getItemKey: (index) => rows[index]?.id ?? index,
+    getItemKey,
     overscan: 8,
   });
 
@@ -355,6 +361,25 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
     }
   }, [rows, virtualizer, onClearPendingBelow]);
 
+  // 切换紧凑模式或默认展开模式时，清空离屏旧高度缓存并立即重测当前挂载行，避免高度错位重叠
+  const layoutModeRef = useRef({ dense, defaultExpanded });
+  useLayoutEffect(() => {
+    const prev = layoutModeRef.current;
+    if (prev.dense === dense && prev.defaultExpanded === defaultExpanded) return;
+    layoutModeRef.current = { dense, defaultExpanded };
+
+    const el = scrollRef.current;
+    const wasAtBottom = checkIsAtBottom();
+    virtualizer.measure();
+    if (el) {
+      const nodes = el.querySelectorAll<HTMLElement>(".vfeed-row[data-index]");
+      nodes.forEach((node) => virtualizer.measureElement(node));
+      if (wasAtBottom) {
+        el.scrollTop = el.scrollHeight;
+      }
+    }
+  }, [dense, defaultExpanded, virtualizer, checkIsAtBottom]);
+
   // 首屏加载完成后滚到底部（最新在最下方）
   useEffect(() => {
     if (!loaded || initialScrolledRef.current || rows.length === 0) return;
@@ -399,13 +424,18 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
     return dateMetaMap.get(row.date) ?? null;
   }, [virtualItems, scrollTop, rows, dateMetaMap]);
 
+  // 图片加载后 ResizeObserver 会自动更新该行高度；切勿调用 virtualizer.measure() 清空其余已挂载行的高度缓存
   const handleImageLoad = useCallback(() => {
-    virtualizer.measure();
-    if (checkIsAtBottom()) {
-      const el = scrollRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    }
-  }, [virtualizer, checkIsAtBottom]);
+    if (!checkIsAtBottom()) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      const cur = scrollRef.current;
+      if (cur && checkIsAtBottom()) {
+        cur.scrollTop = cur.scrollHeight;
+      }
+    });
+  }, [checkIsAtBottom]);
 
   const totalSize = virtualizer.getTotalSize();
 
@@ -556,7 +586,11 @@ export const VirtualFeed = forwardRef<VirtualFeedHandle, VirtualFeedProps>(funct
                       <FeedCard
                         item={row.item}
                         color={colorOf(row.item.name)}
-                        open={openKey === row.item.key}
+                        open={
+                          defaultExpanded
+                            ? !collapsedKeys.has(row.item.key)
+                            : openKey === row.item.key
+                        }
                         isNew={newKeys.has(row.item.key)}
                         isFocused={focusKey === row.item.key}
                         dense={dense}

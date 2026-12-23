@@ -126,6 +126,16 @@ export const Icons = {
       <rect x="4" y="14" width="16" height="6" rx="1.5" />
     </Svg>
   ),
+  expandAll: (
+    <Svg>
+      <path d="M7 8l5-5 5 5M7 16l5 5 5-5" />
+    </Svg>
+  ),
+  collapseAll: (
+    <Svg>
+      <path d="M7 4l5 5 5-5M7 20l5-5 5 5" />
+    </Svg>
+  ),
   search: (
     <Svg>
       <circle cx="11" cy="11" r="7" />
