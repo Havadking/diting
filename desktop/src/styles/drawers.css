@@ -644,9 +644,10 @@
 
 /* ---------- AI 日报视图 ---------- */
 .sum {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 16px 28px 80px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 16px 18px 80px;
 }
 
 .sum-bar {
@@ -955,9 +956,10 @@
 
 /* ---------- 我的评论视图 ---------- */
 .mine {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 16px 28px 80px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 16px 18px 80px;
 }
 
 .mine-head {

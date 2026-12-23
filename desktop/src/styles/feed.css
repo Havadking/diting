@@ -4,6 +4,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
@@ -34,9 +35,10 @@
 }
 
 .vfeed-container {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 8px 28px 80px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 8px 18px 80px;
 }
 
 .vfeed-inner {
@@ -73,9 +75,10 @@
 }
 
 .vfeed-sticky-inner {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 0 28px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 18px;
 }
 
 .vfeed-sticky-inner .dhead {
