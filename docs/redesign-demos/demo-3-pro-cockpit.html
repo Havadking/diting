@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>谛听 · 方案三：暗黑盘中哨兵（多维看板版）</title>
+  <style>
+    :root {
+      --bg: #0a0d12;
+      --surface: #11161f;
+      --surface-2: #161c28;
+      --hover: #1b2332;
+      --line: #20293a;
+      --line-strong: #2e3b52;
+      --ink: #eef2f7;
+      --ink-2: #9aa7bd;
+      --ink-3: #647189;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --up: #f2555d;
+      --up-soft: rgba(242, 85, 93, 0.14);
+      --dn: #22c58b;
+      --warn: #eab308;
+      --post-fg: #34d399;
+      --reply-fg: #60a5fa;
+      --scrollbar-thumb: #2b374d;
+      --font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+      --serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
+      --text-sm: 12px;
+      --text-body: 14px;
+      --text-heading: 15px;
+      color-scheme: dark;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #eef1f6;
+      --surface: #ffffff;
+      --surface-2: #f6f8fb;
+      --hover: #edf1f7;
+      --line: #dde2ec;
+      --line-strong: #c5cedd;
+      --ink: #121722;
+      --ink-2: #4c576b;
+      --ink-3: #838fa4;
+      --accent: #1d5fd6;
+      --accent-soft: rgba(29, 95, 214, 0.1);
+      --up: #d6323a;
+      --up-soft: rgba(214, 50, 58, 0.1);
+      --dn: #128c62;
+      --warn: #c48412;
+      --post-fg: #0e8259;
+      --reply-fg: #2254b8;
+      --scrollbar-thumb: #c4ccd9;
+      color-scheme: light;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font: var(--text-body)/1.55 var(--font);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { background: none; border: 0; cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .shell {
+      display: grid;
+      grid-template-rows: 34px 48px minmax(0, 1fr);
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    /* 大盘行情栏 */
+    .mkt {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      font-size: var(--text-sm);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .mkt-grp { display: inline-flex; align-items: baseline; gap: 6px; }
+    .mkt-lbl { color: var(--ink-3); }
+    .mkt-val { font-weight: 600; }
+    .up { color: var(--up); }
+    .dn { color: var(--dn); }
+    .warn { color: var(--warn); font-weight: 600; }
+    .mkt-end { margin-left: auto; color: var(--ink-2); }
+
+    /* 顶栏 */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--line);
+      min-width: 0;
+    }
+    .brand-mark {
+      font-family: var(--serif);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: 0.14em;
+      flex-shrink: 0;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .seg button {
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 5px;
+      font-size: var(--text-sm);
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg button.on {
+      background: var(--surface-2);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: inset 0 0 0 1px var(--line-strong);
+    }
+
+    .search-box {
+      flex: 1 1 200px;
+      max-width: 360px;
+      position: relative;
+    }
+    .search-box input {
+      width: 100%;
+      height: 30px;
+      padding: 0 12px 0 30px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      font-size: var(--text-sm);
+    }
+    .search-box input:focus { outline: none; border-color: var(--accent); }
+    .search-box svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
+
+    .spacer { flex: 1; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: var(--text-sm);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .btn:hover { background: var(--hover); color: var(--ink); }
+
+    /* 主画布：100% 全宽 */
+    .stage {
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 模式 A：多博主并行看板（宽屏极致利用，自动平分全宽） */
+    .board {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1px;
+      background: var(--line);
+      overflow-y: auto;
+    }
+    .lane {
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .lane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      border-top: 2px solid var(--uc);
+      flex-shrink: 0;
+    }
+    .lane-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-heading);
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .lane-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--uc); }
+    .lane-cnt { font-size: var(--text-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+    .lane-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+
+    .tile {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 10px 12px;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .tile:hover { border-color: var(--line-strong); background: var(--surface-2); }
+    .tile-top {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: var(--text-sm);
+      margin-bottom: 5px;
+    }
+    .tile-kind { font-weight: 600; color: var(--kfg); }
+    .tile-bar { color: var(--ink-2); }
+    .tile-time { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .tile-ctx {
+      font-size: var(--text-sm);
+      color: var(--ink-3);
+      margin-bottom: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile-txt { color: var(--ink); line-height: 1.58; overflow-wrap: anywhere; }
+    .stock-ref { color: var(--up); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .mini-chart {
+      margin-top: 8px;
+      padding: 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+    .mini-chart svg { width: 100%; height: 64px; display: block; }
+
+    /* 模式 B：全宽聚合流 */
+    .stream {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+    .stream-row {
+      display: grid;
+      grid-template-columns: 56px 118px 46px 104px minmax(0, 1fr);
+      align-items: baseline;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--uc);
+      border-radius: 6px;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .stream-row:hover { border-color: var(--line-strong); border-left-color: var(--uc); background: var(--surface-2); }
+    .s-time { font-size: var(--text-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .s-user { font-weight: 600; color: var(--uc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s-kind { font-size: var(--text-sm); font-weight: 600; color: var(--kfg); }
+    .s-bar { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s-body { min-width: 0; }
+    .s-ctx { font-size: var(--text-sm); color: var(--ink-3); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .unread-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 0;
+      font-size: var(--text-sm);
+      color: var(--up);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .unread-bar i { flex: 1; height: 1px; background: color-mix(in srgb, var(--up) 35%, transparent); }
+
+    @supports not (scrollbar-color: auto) {
+      .lane-list, .stream { scrollbar-width: auto; }
+      .lane-list::-webkit-scrollbar, .stream::-webkit-scrollbar { width: 6px; }
+      .lane-list::-webkit-scrollbar-thumb, .stream::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+    }
+
+    @media (max-width: 720px) {
+      .stream-row { grid-template-columns: 50px minmax(0, 1fr); row-gap: 3px; }
+      .s-user, .s-kind, .s-bar, .s-body { grid-column: 2; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="mkt">
+      <span class="mkt-grp"><span class="mkt-lbl">上证</span><span class="mkt-val up">3386.42 +0.84%</span></span>
+      <span class="mkt-grp"><span class="mkt-lbl">深成</span><span class="mkt-val up">10642.18 +1.12%</span></span>
+      <span class="mkt-grp"><span class="mkt-lbl">创业板</span><span class="mkt-val up">2218.65 +1.46%</span></span>
+      <span class="mkt-grp"><span class="mkt-lbl">两市</span><span class="mkt-val">1.42万亿</span><span class="warn">放量 +1684亿</span></span>
+      <span class="mkt-grp"><span class="mkt-lbl">KOSPI</span><span class="mkt-val dn">2431.20 -0.38%</span></span>
+      <span class="mkt-end">2026-12-23 11:14:28</span>
+    </div>
+
+    <header class="topbar">
+      <span class="brand-mark">谛听</span>
+
+      <div class="seg" id="modeSeg">
+        <button class="on" data-m="board">分博主看板</button>
+        <button data-m="stream">全宽时间流</button>
+      </div>
+
+      <div class="seg" id="kindSeg">
+        <button class="on" data-k="全部">全部</button>
+        <button data-k="发帖">发帖</button>
+        <button data-k="评论">评论</button>
+      </div>
+
+      <div class="search-box">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="qInput" type="search" placeholder="筛选标的、股吧或关键词" />
+      </div>
+
+      <div class="spacer"></div>
+      <button class="btn" id="themeBtn">浅色</button>
+    </header>
+
+    <main class="stage" id="stage"></main>
+  </div>
+
+  <script>
+    const LANES = [
+      { name: "女大炒股暴富", color: "#e11d62" },
+      { name: "月月小仙女", color: "#d97706" },
+      { name: "小猫摇可乐", color: "#f59e0b" }
+    ];
+
+    const ITEMS = [
+      { id: 1, time: "10:42", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 玉水晴", text: "[旺柴]" },
+      { id: 2, time: "10:42", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 玉水晴", text: "买啥亏啥" },
+      { id: "unread", time: "10:42" },
+      { id: 3, time: "10:45", user: "女大炒股暴富", kind: "评论", bar: "海欣食品吧", ctx: "《接回来了，别套我啊》 · 回复 股友Q7360g7955", text: "亏着割了，不玩海南票了" },
+      { id: 4, time: "10:48", user: "小猫摇可乐", kind: "发帖", bar: "华东重机吧", ctx: "", text: "?" },
+      { id: 5, time: "10:50", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 中长线投资666", text: "兄弟，你说得对，我现在不敢动了，现在是绿油油的韭菜盒子[笑哭][笑哭][笑哭]" },
+      { id: 6, time: "10:54", user: "女大炒股暴富", kind: "评论", bar: "海欣食品吧", ctx: "《接回来了，别套我啊》 · 回复 美味的蛆", text: "封板再考虑进小弟" },
+      { id: 7, time: "10:59", user: "女大炒股暴富", kind: "发帖", bar: "海南发展吧", ctx: "", text: "$海南发展(SZ002163)$这是这个月买过最恶心的票，没有之一[怒]" },
+      { id: 8, time: "11:01", user: "女大炒股暴富", kind: "发帖", bar: "北部湾港吧", ctx: "", text: "$北部湾港(SZ000582)$倍量上涨，下跌连续几天缩量，老鸭头啊[可怜]" },
+      { id: 9, time: "11:03", user: "女大炒股暴富", kind: "评论", bar: "海南发展吧", ctx: "《这是这个月买过最恶心的票，没》 · 回复 麓山南路932号", text: "昨天赚7个多点，今天亏着走的[怒]" },
+      { id: 10, time: "11:04", user: "小猫摇可乐", kind: "发帖", bar: "海汽集团吧", ctx: "", text: "全都是一惊一乍的" },
+      { id: 11, time: "11:05", user: "女大炒股暴富", kind: "发帖", bar: "紫竹高科吧", ctx: "", hasChart: true, text: "$紫竹高科(SZ002058)$看了半天，必须要画个图了[可怜]" },
+      { id: 12, time: "11:06", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 漫步牛市的蜗牛", text: "好的，我发个帖子表示我走了[旺柴]，我看它涨不涨" },
+      { id: 13, time: "11:07", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 正好的储尔烟1", text: "是啊，有毒，买啥第二天都是暴跌" },
+      { id: 14, time: "11:07", user: "月月小仙女", kind: "评论", bar: "近岸蛋白吧", ctx: "《建仓不该对你抱有任何信任，认》 · 回复 正好的储尔烟1", text: "简直是大曾子附体" },
+      { id: 15, time: "11:10", user: "女大炒股暴富", kind: "评论", bar: "紫竹高科吧", ctx: "《看了半天，必须要画个图了》 · 回复 漫天飞舞雪", text: "2169" },
+      { id: 16, time: "11:14", user: "小猫摇可乐", kind: "发帖", bar: "九阳股份吧", ctx: "", text: "又开始了？？" }
+    ];
+
+    const state = { mode: "board", kind: "全部", query: "" };
+    const colorOf = Object.fromEntries(LANES.map(l => [l.name, l.color]));
+    const fmt = (s) => s.replace(/\$([^$]+)\$/g, '<span class="stock-ref">$$$1$$</span>');
+
+    function match(it) {
+      if (it.id === "unread") return true;
+      if (state.kind !== "全部" && it.kind !== state.kind) return false;
+      const q = state.query.trim().toLowerCase();
+      if (q && !(it.text + it.bar + it.user + it.ctx).toLowerCase().includes(q)) return false;
+      return true;
+    }
+
+    function render() {
+      const stage = document.getElementById("stage");
+      if (state.mode === "board") {
+        stage.innerHTML = `<div class="board">${LANES.map(l => {
+          const rows = ITEMS.filter(i => i.id !== "unread" && i.user === l.name && match(i));
+          return `
+            <section class="lane" style="--uc:${l.color}">
+              <div class="lane-head">
+                <div class="lane-title"><i class="lane-dot"></i><span>${l.name}</span></div>
+                <span class="lane-cnt">${rows.length} 条</span>
+              </div>
+              <div class="lane-list">
+                ${rows.map(it => `
+                  <article class="tile" style="--kfg:${it.kind === "发帖" ? "var(--post-fg)" : "var(--reply-fg)"}">
+                    <div class="tile-top">
+                      <span class="tile-kind">${it.kind}</span>
+                      <span class="tile-bar">${it.bar}</span>
+                      <time class="tile-time">${it.time}</time>
+                    </div>
+                    ${it.ctx ? `<div class="tile-ctx" title="${it.ctx}">${it.ctx}</div>` : ""}
+                    <div class="tile-txt">${fmt(it.text)}</div>
+                    ${it.hasChart ? `
+                      <div class="mini-chart">
+                        <svg viewBox="0 0 260 64" fill="none">
+                          <path d="M4 52 L38 42 L74 46 L112 24 L152 30 L196 14 L256 20" stroke="var(--up)" stroke-width="2"/>
+                          <line x1="0" y1="48" x2="260" y2="48" stroke="var(--line)" stroke-dasharray="3 3"/>
+                        </svg>
+                      </div>
+                    ` : ""}
+                  </article>
+                `).join("")}
+              </div>
+            </section>
+          `;
+        }).join("")}</div>`;
+      } else {
+        const rows = ITEMS.filter(i => {
+          if (i.id === "unread") return !state.query && state.kind === "全部";
+          return match(i);
+        });
+        stage.innerHTML = `<div class="stream">${rows.map(it => {
+          if (it.id === "unread") return `<div class="unread-bar"><i></i><span>上次看到这里 (${it.time})</span><i></i></div>`;
+          return `
+            <article class="stream-row" style="--uc:${colorOf[it.user]};--kfg:${it.kind === "发帖" ? "var(--post-fg)" : "var(--reply-fg)"}">
+              <time class="s-time">${it.time}</time>
+              <span class="s-user">${it.user}</span>
+              <span class="s-kind">${it.kind}</span>
+              <span class="s-bar">${it.bar}</span>
+              <div class="s-body">
+                ${it.ctx ? `<div class="s-ctx">${it.ctx}</div>` : ""}
+                <div>${fmt(it.text)}</div>
+              </div>
+            </article>
+          `;
+        }).join("")}</div>`;
+      }
+    }
+
+    document.querySelectorAll("#modeSeg button").forEach(b => {
+      b.onclick = () => {
+        document.querySelectorAll("#modeSeg button").forEach(x => x.classList.remove("on"));
+        b.classList.add("on");
+        state.mode = b.dataset.m;
+        render();
+      };
+    });
+    document.querySelectorAll("#kindSeg button").forEach(b => {
+      b.onclick = () => {
+        document.querySelectorAll("#kindSeg button").forEach(x => x.classList.remove("on"));
+        b.classList.add("on");
+        state.kind = b.dataset.k;
+        render();
+      };
+    });
+    document.getElementById("qInput").oninput = (e) => { state.query = e.target.value; render(); };
+    document.getElementById("themeBtn").onclick = (e) => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      e.target.textContent = next === "dark" ? "浅色" : "深色";
+    };
+
+    render();
+  </script>
+</body>
+</html>
