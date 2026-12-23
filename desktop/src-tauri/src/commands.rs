@@ -360,7 +360,7 @@ pub fn query_my_replies(
 
 /// 触发「我的评论」增量/全量同步、更换 UID 或取消同步。
 #[tauri::command(rename_all = "snake_case")]
-pub fn sync_my_replies(
+pub async fn sync_my_replies(
     state: State<'_, AppState>,
     uid: Option<String>,
     full: Option<bool>,

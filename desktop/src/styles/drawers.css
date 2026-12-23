@@ -1091,6 +1091,40 @@
   color: var(--ink-3);
 }
 
+.mine-filter .chip.chip-split,
+.rail .mine-filter .chip.chip-split {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.mine-filter .chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 7px 0 10px;
+  color: inherit;
+  font: inherit;
+}
+
+.mine-filter .chip-ext {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 7px 0 4px;
+  font-size: 11px;
+  color: var(--ink-3);
+  border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  transition: color 0.12s, background 0.12s;
+}
+
+.mine-filter .chip-ext:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .mine-setup {
   max-width: 520px;
   margin: 40px auto;
@@ -1137,6 +1171,16 @@
 }
 
 .mcard .tuser:hover {
+  text-decoration: underline;
+}
+
+.mcard .mfoot .tuser-inline {
+  color: var(--ink-2);
+  font-size: inherit;
+}
+
+.mcard .mfoot .tuser-inline:hover {
+  color: var(--accent);
   text-decoration: underline;
 }
 

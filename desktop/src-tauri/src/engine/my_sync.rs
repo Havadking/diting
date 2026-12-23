@@ -249,9 +249,14 @@ impl MySyncManager {
 
         let inner = Arc::clone(&self.inner);
         let uid_owned = uid_clean.to_string();
-        tokio::spawn(async move {
+        let fut = async move {
             run_sync_task(inner, uid_owned, full, token).await;
-        });
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(fut);
+        } else {
+            tauri::async_runtime::spawn(fut);
+        }
         Ok(())
     }
 
@@ -510,14 +515,14 @@ pub fn build_mock_my_pages() -> Vec<Vec<RawMyReply>> {
         ("长江电力", "600900"),
         ("五粮液", "000858"),
     ];
-    const PEOPLE: &[&str] = &[
-        "股友511E316c18",
-        "价值老韭菜",
-        "半仓过节",
-        "量化小张",
-        "打板小王子",
-        "茅台信徒",
-        "北向观察员",
+    const PEOPLE: &[(&str, &str)] = &[
+        ("股友511E316c18", "10000001"),
+        ("价值老韭菜", "10000002"),
+        ("半仓过节", "10000003"),
+        ("量化小张", "10000004"),
+        ("打板小王子", "10000005"),
+        ("茅台信徒", "10000006"),
+        ("北向观察员", "10000007"),
     ];
     const ASKS: &[&str] = &[
         "这票还能拿吗？",
@@ -546,20 +551,22 @@ pub fn build_mock_my_pages() -> Vec<Vec<RawMyReply>> {
         let ts = now - ChronoDuration::minutes(offset_min);
         let (bar, code) = BARS[rng.gen_range(0..BARS.len())];
         let post_user_idx = rng.gen_range(0..PEOPLE.len());
-        let post_user = PEOPLE[post_user_idx];
+        let (post_user, post_user_id) = PEOPLE[post_user_idx];
         let is_sub = rng.gen_bool(0.5);
-        let (to_user, to_text) = if is_sub {
-            let others: Vec<&str> = PEOPLE
+        let (to_user, to_user_id, to_text) = if is_sub {
+            let others: Vec<(&str, &str)> = PEOPLE
                 .iter()
                 .copied()
-                .filter(|&p| p != post_user)
+                .filter(|&(p, _)| p != post_user)
                 .collect();
+            let (tu, tid) = others[rng.gen_range(0..others.len())];
             (
-                others[rng.gen_range(0..others.len())].to_string(),
+                tu.to_string(),
+                tid.to_string(),
                 ASKS[rng.gen_range(0..ASKS.len())].to_string(),
             )
         } else {
-            (String::new(), String::new())
+            (String::new(), String::new(), String::new())
         };
         let post_id = format!("{}", 900000 + i);
         rows.push(RawMyReply {
@@ -571,7 +578,9 @@ pub fn build_mock_my_pages() -> Vec<Vec<RawMyReply>> {
             post_id: post_id.clone(),
             post_title: format!("{bar} {}", TITLES[rng.gen_range(0..TITLES.len())]),
             post_user: post_user.to_string(),
+            post_user_id: post_user_id.to_string(),
             to_user,
+            to_user_id,
             to_text,
             link: format!("https://guba.eastmoney.com/news,{code},{post_id}.html"),
         });
@@ -712,5 +721,39 @@ mod tests {
         assert!(resumed.error.is_empty());
         assert_eq!(db.count_my_replies("66669999", "", "").unwrap(), 300);
         assert!(db.get_my_sync_meta("66669999").unwrap().complete);
+    }
+
+    #[test]
+    fn test_start_sync_from_non_tokio_thread_does_not_panic() {
+        // 回归测试：在无 Tokio 上下文的普通同步线程中触发同步不应 panic 闪退
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let http = HttpClient::default_client().unwrap();
+        let mgr = MySyncManager::with_delay(
+            Arc::clone(&db),
+            http,
+            true,
+            "77778888".to_string(),
+            (0, 0),
+            |_| {},
+            |_| Ok(()),
+        );
+
+        let mgr_c = mgr.clone();
+        let handle = std::thread::spawn(move || {
+            mgr_c
+                .handle_sync(&MySyncReq::default())
+                .expect("同步线程调用 handle_sync 不应失败")
+        });
+        let resp = handle.join().expect("同步线程不应发生 panic");
+        assert_eq!(resp.uid, "77778888");
+
+        for _ in 0..200 {
+            if !mgr.sync_state().running {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!mgr.sync_state().running);
+        assert_eq!(db.count_my_replies("77778888", "", "").unwrap(), 300);
     }
 }

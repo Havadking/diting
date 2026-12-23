@@ -52,6 +52,15 @@ fn is_nonzero_id(v: Option<&Value>) -> bool {
     !s.is_empty() && s != "0"
 }
 
+fn json_nonzero_id_str(v: Option<&Value>) -> String {
+    let s = json_id_str(v);
+    if s.is_empty() || s == "0" {
+        String::new()
+    } else {
+        s
+    }
+}
+
 /// 解析股吧发帖/转发 JSON 响应为统一 `RawItem` 列表
 pub fn parse_posts_json(data: &Value) -> Vec<RawItem> {
     let mut items = Vec::new();
@@ -166,7 +175,11 @@ pub struct RawMyReply {
     pub post_id: String,
     pub post_title: String,
     pub post_user: String,
+    #[serde(default)]
+    pub post_user_id: String,
     pub to_user: String,
+    #[serde(default)]
+    pub to_user_id: String,
     pub to_text: String,
     pub link: String,
 }
@@ -184,12 +197,16 @@ pub fn parse_my_replies_json(data: &Value) -> (Vec<RawMyReply>, String) {
             continue;
         }
         if nick.is_empty() {
+            let reply_user = r.get("reply_user");
             let n1 = json_str(r.get("reply_user_nickname")).trim();
             let n2 = json_str(r.get("reply_user_name")).trim();
-            if !n1.is_empty() {
-                nick = n1.to_string();
-            } else if !n2.is_empty() {
-                nick = n2.to_string();
+            let n3 = json_str(reply_user.and_then(|u| u.get("user_nickname"))).trim();
+            let n4 = json_str(reply_user.and_then(|u| u.get("user_name"))).trim();
+            for candidate in [n1, n2, n3, n4] {
+                if !candidate.is_empty() {
+                    nick = candidate.to_string();
+                    break;
+                }
             }
         }
         let guba = r.get("reply_guba");
@@ -208,10 +225,16 @@ pub fn parse_my_replies_json(data: &Value) -> (Vec<RawMyReply>, String) {
             post_user: json_str(r.get("source_post_user_nickname"))
                 .trim()
                 .to_string(),
+            post_user_id: json_nonzero_id_str(r.get("source_post_user_id")),
             to_user: if is_sub {
                 json_str(r.get("source_reply_user_nickname"))
                     .trim()
                     .to_string()
+            } else {
+                String::new()
+            },
+            to_user_id: if is_sub {
+                json_nonzero_id_str(r.get("source_reply_user_id"))
             } else {
                 String::new()
             },
@@ -795,8 +818,10 @@ mod tests {
                         "reply_guba": { "stockbar_code": "300308", "stockbar_name": "中际旭创吧" },
                         "source_post_id": 91001,
                         "source_post_title": "1.6T 放量分析",
+                        "source_post_user_id": "5500112233",
                         "source_post_user_nickname": "帖主甲",
                         "source_reply_id": 88001,
+                        "source_reply_user_id": "6600445566",
                         "source_reply_user_nickname": "评论乙",
                         "source_reply_text": "订单能见度到明年吗？"
                     },
@@ -807,8 +832,10 @@ mod tests {
                         "reply_guba": { "stockbar_code": "600519", "stockbar_name": "贵州茅台吧" },
                         "source_post_id": "91002",
                         "source_post_title": "批价跟踪",
+                        "source_post_user_id": 7700889900u64,
                         "source_post_user_nickname": "帖主丙",
                         "source_reply_id": 0,
+                        "source_reply_user_id": "999999",
                         "source_reply_user_nickname": "不应带入",
                         "source_reply_text": "不应带入原话"
                     }
@@ -825,7 +852,9 @@ mod tests {
         assert_eq!(records[0].code, "300308");
         assert_eq!(records[0].post_id, "91001");
         assert_eq!(records[0].post_user, "帖主甲");
+        assert_eq!(records[0].post_user_id, "5500112233");
         assert_eq!(records[0].to_user, "评论乙");
+        assert_eq!(records[0].to_user_id, "6600445566");
         assert_eq!(records[0].to_text, "订单能见度到明年吗？");
         assert_eq!(
             records[0].link,
@@ -834,7 +863,9 @@ mod tests {
 
         assert_eq!(records[1].key, "R30002");
         assert_eq!(records[1].to_user, "");
+        assert_eq!(records[1].to_user_id, "");
         assert_eq!(records[1].to_text, "");
         assert_eq!(records[1].post_user, "帖主丙");
+        assert_eq!(records[1].post_user_id, "7700889900");
     }
 }

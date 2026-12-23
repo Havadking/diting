@@ -9,6 +9,7 @@ import type {
   MyReplyTarget,
   MySyncReq,
   MySyncState,
+  UserConfig,
 } from "../types/domain";
 import { formatTimeHM, highlightText, todayStr, weekdayOf } from "../utils/content";
 import { renderRichContent } from "../utils/stock";
@@ -38,7 +39,7 @@ function earliestOf(range?: MyReplyRange | null): string {
 interface MyReplyCardProps {
   item: MyReplyEntry;
   kw: string;
-  onTarget: (user: string) => void;
+  onOpenUser: (user: string, uid?: string) => void;
   stockDict: Readonly<Record<string, string>>;
   stockRegex: RegExp | null;
   onOpenExternal: (url: string) => void;
@@ -47,12 +48,13 @@ interface MyReplyCardProps {
 const MyReplyCard = React.memo(function MyReplyCard({
   item,
   kw,
-  onTarget,
+  onOpenUser,
   stockDict,
   stockRegex,
   onOpenExternal,
 }: MyReplyCardProps) {
   const target = item.to_user || item.post_user;
+  const targetUid = item.to_user ? item.to_user_id : item.post_user_id;
 
   return (
     <article className="mcard">
@@ -63,7 +65,8 @@ const MyReplyCard = React.memo(function MyReplyCard({
             <button
               type="button"
               className="tuser"
-              onClick={() => onTarget(item.to_user)}
+              title={`打开 ${item.to_user} 个人主页`}
+              onClick={() => onOpenUser(item.to_user, item.to_user_id)}
             >
               @{highlightText(item.to_user, kw)}
             </button>
@@ -77,7 +80,8 @@ const MyReplyCard = React.memo(function MyReplyCard({
                 <button
                   type="button"
                   className="tuser"
-                  onClick={() => onTarget(target)}
+                  title={`打开 ${target} 个人主页`}
+                  onClick={() => onOpenUser(target, targetUid)}
                 >
                   @{highlightText(target, kw)}
                 </button>{" "}
@@ -112,7 +116,17 @@ const MyReplyCard = React.memo(function MyReplyCard({
           </span>
         )}
         {item.to_user && item.post_user && (
-          <span>帖主 {highlightText(item.post_user, kw)}</span>
+          <span>
+            帖主{" "}
+            <button
+              type="button"
+              className="tuser-inline"
+              title={`打开 ${item.post_user} 个人主页`}
+              onClick={() => onOpenUser(item.post_user, item.post_user_id)}
+            >
+              {highlightText(item.post_user, kw)}
+            </button>
+          </span>
         )}
         {item.link && (
           <a
@@ -132,6 +146,7 @@ const MyReplyCard = React.memo(function MyReplyCard({
 
 export interface MineViewProps {
   transport: DitingTransport;
+  users: UserConfig[];
   syncEvent: MySyncState | null;
   toast: (text: string, kind?: "info" | "error") => void;
   stockDict: Readonly<Record<string, string>>;
@@ -141,6 +156,7 @@ export interface MineViewProps {
 
 export function MineView({
   transport,
+  users,
   syncEvent,
   toast,
   stockDict,
@@ -277,9 +293,48 @@ export function MineView({
   const normalizedTargets = useMemo(() => {
     const raw = data?.targets || [];
     return raw
-      .map((t) => ({ name: targetNameOf(t), count: t.count }))
+      .map((t) => ({ name: targetNameOf(t), count: t.count, uid: (t.uid || "").trim() }))
       .filter((t) => t.name.length > 0);
   }, [data?.targets]);
+
+  const uidByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of users) {
+      if (u.source === "guba" && u.name && /^\d+$/.test(u.uid)) {
+        map.set(u.name.trim(), u.uid.trim());
+      }
+    }
+    for (const t of normalizedTargets) {
+      if (t.uid && /^\d+$/.test(t.uid)) {
+        map.set(t.name, t.uid);
+      }
+    }
+    for (const it of items) {
+      if (it.to_user && it.to_user_id && /^\d+$/.test(it.to_user_id)) {
+        map.set(it.to_user.trim(), it.to_user_id.trim());
+      }
+      if (it.post_user && it.post_user_id && /^\d+$/.test(it.post_user_id)) {
+        map.set(it.post_user.trim(), it.post_user_id.trim());
+      }
+    }
+    return map;
+  }, [users, normalizedTargets, items]);
+
+  const openUserProfile = useCallback(
+    (name: string, explicitUid?: string) => {
+      const cleanExplicit = (explicitUid || "").trim();
+      const uid =
+        cleanExplicit && /^\d+$/.test(cleanExplicit)
+          ? cleanExplicit
+          : uidByName.get(name.trim()) || "";
+      if (!uid) {
+        toast("暂无该用户主页 ID，请点「全量同步」补齐", "info");
+        return;
+      }
+      onOpenExternal(`https://i.eastmoney.com/${uid}`);
+    },
+    [uidByName, onOpenExternal, toast],
+  );
 
   if (!data) {
     return (
@@ -466,15 +521,28 @@ export function MineView({
                 </button>
               )}
               {shownTargets.map((t) => (
-                <button
-                  type="button"
+                <span
                   key={t.name}
-                  className={`chip${toFilter === t.name ? " on" : ""}`}
-                  onClick={() => setToFilter((v) => (v === t.name ? "" : t.name))}
+                  className={`chip chip-split${toFilter === t.name ? " on" : ""}`}
                 >
-                  <span>{t.name}</span>
-                  <em>{t.count}</em>
-                </button>
+                  <button
+                    type="button"
+                    className="chip-main"
+                    onClick={() => setToFilter((v) => (v === t.name ? "" : t.name))}
+                  >
+                    <span>{t.name}</span>
+                    <em>{t.count}</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-ext"
+                    title={`打开 ${t.name} 个人主页`}
+                    aria-label={`打开 ${t.name} 个人主页`}
+                    onClick={() => openUserProfile(t.name, t.uid)}
+                  >
+                    ↗
+                  </button>
+                </span>
               ))}
               {normalizedTargets.length > 12 && (
                 <button
@@ -494,6 +562,15 @@ export function MineView({
             <span>
               匹配 <b>{(data.matched ?? items.length).toLocaleString()}</b> 条
             </span>
+            {toFilter && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => openUserProfile(toFilter)}
+              >
+                打开 {toFilter} 主页 ↗
+              </button>
+            )}
             <button
               type="button"
               className="link"
@@ -521,7 +598,7 @@ export function MineView({
                   key={it.key}
                   item={it}
                   kw={debouncedQ}
-                  onTarget={(user) => setToFilter(user)}
+                  onOpenUser={openUserProfile}
                   stockDict={stockDict}
                   stockRegex={stockRegex}
                   onOpenExternal={onOpenExternal}

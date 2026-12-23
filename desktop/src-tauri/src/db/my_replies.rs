@@ -15,10 +15,14 @@ use crate::db::Database;
 use crate::error::AppResult;
 
 const SELECT_COLS: &str =
-    "key, uid, time, content, bar, code, post_id, post_title, post_user, to_user, to_text, link";
+    "key, uid, time, content, bar, code, post_id, post_title, post_user, post_user_id, to_user, to_user_id, to_text, link";
 
 /// 回复对象 SQL 表达式：优先取被回复评论作者，否则取帖主
 const MY_TARGET_EXPR: &str = "COALESCE(NULLIF(to_user, ''), post_user)";
+
+/// 回复对象 UID SQL 表达式：与 `MY_TARGET_EXPR` 严格对齐
+const MY_TARGET_UID_EXPR: &str =
+    "CASE WHEN COALESCE(to_user, '') != '' THEN COALESCE(to_user_id, '') ELSE COALESCE(post_user_id, '') END";
 
 /// 单条「我的评论」持久化与前端展示结构
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +43,11 @@ pub struct MyReplyEntry {
     #[serde(default)]
     pub post_user: String,
     #[serde(default)]
+    pub post_user_id: String,
+    #[serde(default)]
     pub to_user: String,
+    #[serde(default)]
+    pub to_user_id: String,
     #[serde(default)]
     pub to_text: String,
     #[serde(default)]
@@ -51,6 +59,8 @@ pub struct MyReplyEntry {
 pub struct MyReplyTarget {
     pub user: String,
     pub count: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uid: String,
 }
 
 /// 评论时间跨度（无数据时均为空串）
@@ -167,9 +177,11 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<MyReplyEntry> {
         post_id: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
         post_title: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
         post_user: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
-        to_user: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
-        to_text: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
-        link: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+        post_user_id: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
+        to_user: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+        to_user_id: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+        to_text: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
+        link: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
     })
 }
 
@@ -208,7 +220,7 @@ fn count_conn(conn: &Connection, uid: &str, keyword: &str, target: &str) -> AppR
 
 fn targets_conn(conn: &Connection, uid: &str, limit: usize) -> AppResult<Vec<MyReplyTarget>> {
     let sql = format!(
-        "SELECT {MY_TARGET_EXPR} AS t, COUNT(*) AS n
+        "SELECT {MY_TARGET_EXPR} AS t, COUNT(*) AS n, MAX({MY_TARGET_UID_EXPR}) AS target_uid
          FROM my_replies
          WHERE uid = ?1 AND {MY_TARGET_EXPR} != ''
          GROUP BY t
@@ -221,6 +233,7 @@ fn targets_conn(conn: &Connection, uid: &str, limit: usize) -> AppResult<Vec<MyR
             Ok(MyReplyTarget {
                 user: r.get::<_, String>(0)?,
                 count: r.get::<_, i64>(1)?.max(0) as u64,
+                uid: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -276,8 +289,15 @@ impl Database {
             {
                 let mut stmt = tx.prepare(
                     "INSERT OR IGNORE INTO my_replies
-                     (key, uid, time, content, bar, code, post_id, post_title, post_user, to_user, to_text, link, saved_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                     (key, uid, time, content, bar, code, post_id, post_title, post_user, post_user_id, to_user, to_user_id, to_text, link, saved_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                )?;
+                let mut backfill_stmt = tx.prepare(
+                    "UPDATE my_replies
+                     SET post_user_id = CASE WHEN COALESCE(post_user_id, '') = '' THEN ?1 ELSE post_user_id END,
+                         to_user_id = CASE WHEN COALESCE(to_user_id, '') = '' THEN ?2 ELSE to_user_id END
+                     WHERE uid = ?3 AND key = ?4
+                       AND (COALESCE(post_user_id, '') = '' OR COALESCE(to_user_id, '') = '')",
                 )?;
                 for r in records {
                     let changed = stmt.execute(params![
@@ -290,13 +310,22 @@ impl Database {
                         r.post_id,
                         r.post_title,
                         r.post_user,
+                        r.post_user_id,
                         r.to_user,
+                        r.to_user_id,
                         r.to_text,
                         r.link,
                         saved_at,
                     ])?;
                     if changed > 0 {
                         inserted += 1;
+                    } else if !r.post_user_id.is_empty() || !r.to_user_id.is_empty() {
+                        let _ = backfill_stmt.execute(params![
+                            r.post_user_id,
+                            r.to_user_id,
+                            uid,
+                            r.key,
+                        ])?;
                     }
                 }
             }
@@ -420,6 +449,13 @@ mod tests {
         post_user: &str,
         to_user: &str,
     ) -> RawMyReply {
+        let uid_for = |name: &str| match name {
+            "老船长" => "10001001".to_string(),
+            "路人甲" => "10001002".to_string(),
+            "茅台信徒" => "10001003".to_string(),
+            "半仓过节" => "10001004".to_string(),
+            _ => String::new(),
+        };
         RawMyReply {
             key: key.to_string(),
             time: time.to_string(),
@@ -429,7 +465,9 @@ mod tests {
             post_id: "9001".to_string(),
             post_title: "光模块逻辑讨论".to_string(),
             post_user: post_user.to_string(),
+            post_user_id: uid_for(post_user),
             to_user: to_user.to_string(),
+            to_user_id: uid_for(to_user),
             to_text: if to_user.is_empty() {
                 String::new()
             } else {
@@ -474,6 +512,9 @@ mod tests {
         // 老船长：R1(post_user) + R2(to_user) = 2 次，排第 1
         assert_eq!(targets[0].user, "老船长");
         assert_eq!(targets[0].count, 2);
+        assert_eq!(targets[0].uid, "10001001");
+        assert_eq!(page1.items[0].post_user_id, "10001001");
+        assert_eq!(page1.items[0].to_user_id, "10001004");
         let range = page1.range.as_ref().unwrap();
         assert_eq!(range.earliest, "2026-09-18 10:00:00");
         assert_eq!(range.latest, "2026-09-19 09:30:00");

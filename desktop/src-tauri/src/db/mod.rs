@@ -196,7 +196,9 @@ fn init_schema(conn: &Connection) -> AppResult<bool> {
             post_id TEXT,
             post_title TEXT,
             post_user TEXT,
+            post_user_id TEXT,
             to_user TEXT,
+            to_user_id TEXT,
             to_text TEXT,
             link TEXT,
             saved_at TEXT NOT NULL,
@@ -231,6 +233,25 @@ fn init_schema(conn: &Connection) -> AppResult<bool> {
     for col in ["quote_user", "quote_text", "images", "quote_images"] {
         if !existing_cols.contains(col) {
             conn.execute(&format!("ALTER TABLE messages ADD COLUMN {} TEXT", col), [])?;
+        }
+    }
+
+    // 老库 my_replies 增量补列（记录被回复用户与帖主 UID，供跳转个人主页）
+    let existing_my_cols = {
+        let mut stmt = conn.prepare("PRAGMA table_info(my_replies)")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        let mut set = HashSet::new();
+        for col in rows {
+            set.insert(col?);
+        }
+        set
+    };
+    for col in ["post_user_id", "to_user_id"] {
+        if !existing_my_cols.contains(col) {
+            conn.execute(
+                &format!("ALTER TABLE my_replies ADD COLUMN {} TEXT", col),
+                [],
+            )?;
         }
     }
 

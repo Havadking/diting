@@ -357,7 +357,9 @@ export interface MyReplyEntry {
   post_id?: string;
   post_title: string;
   post_user: string;
+  post_user_id?: string;
   to_user: string;
+  to_user_id?: string;
   to_text: string;
   link: string;
 }
@@ -366,6 +368,7 @@ export interface MyReplyTarget {
   user?: string;
   name?: string;
   count: number;
+  uid?: string;
 }
 
 export type MyReplyRange =

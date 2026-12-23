@@ -866,6 +866,7 @@ export function App() {
         {view === "mine" && state.loaded && (
           <MineView
             transport={transport}
+            users={state.users}
             syncEvent={mySync}
             toast={toast}
             stockDict={stockSnapshot.dict}
