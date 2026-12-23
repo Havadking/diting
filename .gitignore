@@ -23,6 +23,7 @@
 !/run_gui.bat
 !/run_gui_lan.bat
 !/run_gui_tk.bat
+!/build_desktop.bat
 !/config.example.json
 !/docs/
 !/docs/screenshot.png
