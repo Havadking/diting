@@ -99,10 +99,11 @@ export const MarketStrip = React.memo(function MarketStrip({
   if (!data) {
     return (
       <div className={`mkt${isDesktop ? " is-desktop" : ""}`} data-tauri-drag-region>
-        <span className="seg" data-tauri-drag-region>
-          <span className="muted">行情加载中…</span>
-        </span>
-        <span className="seg grow" data-tauri-drag-region />
+        <div className="mkt-data" data-tauri-drag-region>
+          <span className="seg" data-tauri-drag-region>
+            <span className="muted">行情加载中…</span>
+          </span>
+        </div>
         <span className="seg tail" data-tauri-drag-region>
           <BeijingClock title="北京时间" />
           <button className="xbtn" title="隐藏大盘条" onClick={onHide}>
@@ -132,95 +133,95 @@ export const MarketStrip = React.memo(function MarketStrip({
       title={data.trade_date ? `交易日 ${data.trade_date}` : undefined}
       data-tauri-drag-region
     >
-      <span className="seg">
-        <span className="phase">
-          <span className={`dot${ph.cls ? " " + ph.cls : ""}`} />
-          <span className="ph-lbl">{ph.lbl}</span>
-        </span>
-      </span>
-
-      <span className="seg">
-        {data.idx.map((o, i) => {
-          const dir = o.chg > 0 ? "up" : o.chg < 0 ? "dn" : "flat";
-          const extra = i >= 3 ? " extra" : i === 2 ? " third" : "";
-          return (
-            <span key={o.code} className={`idx ${dir}${extra}`}>
-              <span className="nm">{o.nm}</span>
-              <span className="px">{o.px.toFixed(2)}</span>
-              <span className="chg">{fmtPct(o.chg)}</span>
-            </span>
-          );
-        })}
-      </span>
-
-      {data.amt > 0 && (
-        <span className="seg amt">
-          <span className="lb">两市</span>
-          <span className="v">
-            {data.amt >= 1e12 ? (
-              <>
-                {(data.amt / 1e12).toFixed(2)}
-                <span className="unit">万亿</span>
-              </>
-            ) : (
-              <>
-                {Math.round(data.amt / 1e8)}
-                <span className="unit">亿</span>
-              </>
-            )}
-          </span>
-        </span>
-      )}
-
-      {vol ? (
-        <span
-          className="seg vol"
-          title={`两市成交额 ${vol.vs}：${fmtDiff(vol.diff)}（${fmtPct(vol.ratio * 100)}）`}
-        >
-          {vol.tag === "more" && <span className="tag more">▲ 放量</span>}
-          {vol.tag === "less" && <span className="tag less">▼ 缩量</span>}
-          <span className="d">{fmtDiff(vol.diff)}</span>
-          <span className="pct">{fmtPct(vol.ratio * 100)}</span>
-          <span className="vs">{vol.vs}</span>
-          <span className="bars">
-            <i className="today" style={{ width: `${w1}%` }} />
-            <i style={{ width: `${w2}%` }} />
-          </span>
-        </span>
-      ) : data.phase === "pre" ? (
-        <span className="seg vol">
-          <span className="muted">待开盘</span>
-        </span>
-      ) : null}
-
-      {data.kospi && (
-        <span
-          className={`seg kospi${data.kospi.open ? "" : " closed"}`}
-          title={`韩国 KOSPI${data.kospi.open ? " · 交易中" : " · 已休市"}`}
-        >
-          <span
-            className={`idx ${data.kospi.chg > 0 ? "up" : data.kospi.chg < 0 ? "dn" : "flat"}`}
-          >
-            <span className="nm">
-              <span className="lg">KOSPI</span>
-              <span className="sm">韩</span>
-            </span>
-            <span className="px">{data.kospi.px.toFixed(2)}</span>
-            <span className="chg">{fmtPct(data.kospi.chg)}</span>
-          </span>
-          <KospiSpark k={data.kospi} />
-        </span>
-      )}
-
-      {data.err && (
+      <div className="mkt-data" data-tauri-drag-region>
         <span className="seg">
-          <span className="err" title={data.err}>
-            {data.err}
+          <span className="phase">
+            <span className={`dot${ph.cls ? " " + ph.cls : ""}`} />
+            <span className="ph-lbl">{ph.lbl}</span>
           </span>
         </span>
-      )}
 
-      <span className="seg grow" data-tauri-drag-region />
+        <span className="seg">
+          {data.idx.map((o, i) => {
+            const dir = o.chg > 0 ? "up" : o.chg < 0 ? "dn" : "flat";
+            const extra = i >= 3 ? " extra" : i === 2 ? " third" : "";
+            return (
+              <span key={o.code} className={`idx ${dir}${extra}`}>
+                <span className="nm">{o.nm}</span>
+                <span className="px">{o.px.toFixed(2)}</span>
+                <span className="chg">{fmtPct(o.chg)}</span>
+              </span>
+            );
+          })}
+        </span>
+
+        {data.amt > 0 && (
+          <span className="seg amt">
+            <span className="lb">两市</span>
+            <span className="v">
+              {data.amt >= 1e12 ? (
+                <>
+                  {(data.amt / 1e12).toFixed(2)}
+                  <span className="unit">万亿</span>
+                </>
+              ) : (
+                <>
+                  {Math.round(data.amt / 1e8)}
+                  <span className="unit">亿</span>
+                </>
+              )}
+            </span>
+          </span>
+        )}
+
+        {vol ? (
+          <span
+            className="seg vol"
+            title={`两市成交额 ${vol.vs}：${fmtDiff(vol.diff)}（${fmtPct(vol.ratio * 100)}）`}
+          >
+            {vol.tag === "more" && <span className="tag more">▲ 放量</span>}
+            {vol.tag === "less" && <span className="tag less">▼ 缩量</span>}
+            <span className="d">{fmtDiff(vol.diff)}</span>
+            <span className="pct">{fmtPct(vol.ratio * 100)}</span>
+            <span className="vs">{vol.vs}</span>
+            <span className="bars">
+              <i className="today" style={{ width: `${w1}%` }} />
+              <i style={{ width: `${w2}%` }} />
+            </span>
+          </span>
+        ) : data.phase === "pre" ? (
+          <span className="seg vol">
+            <span className="muted">待开盘</span>
+          </span>
+        ) : null}
+
+        {data.kospi && (
+          <span
+            className={`seg kospi${data.kospi.open ? "" : " closed"}`}
+            title={`韩国 KOSPI${data.kospi.open ? " · 交易中" : " · 已休市"}`}
+          >
+            <span
+              className={`idx ${data.kospi.chg > 0 ? "up" : data.kospi.chg < 0 ? "dn" : "flat"}`}
+            >
+              <span className="nm">
+                <span className="lg">KOSPI</span>
+                <span className="sm">韩</span>
+              </span>
+              <span className="px">{data.kospi.px.toFixed(2)}</span>
+              <span className="chg">{fmtPct(data.kospi.chg)}</span>
+            </span>
+            <KospiSpark k={data.kospi} />
+          </span>
+        )}
+
+        {data.err && (
+          <span className="seg">
+            <span className="err" title={data.err}>
+              {data.err}
+            </span>
+          </span>
+        )}
+      </div>
 
       <span className="seg tail" data-tauri-drag-region>
         <BeijingClock title={data.at ? `北京时间 · 行情 ${data.at}` : "北京时间"} />

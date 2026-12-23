@@ -409,6 +409,13 @@
 }
 
 @media (max-width: 1150px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .topbar.has-win-controls {
+    padding-right: 0;
+  }
   .tb-actions .btn .lbl {
     display: none;
   }
@@ -418,12 +425,29 @@
   .status .lbl-sub {
     display: none;
   }
+  .search-wrap {
+    min-width: 90px;
+    flex: 0 1 180px;
+    margin: 0 2px;
+  }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1120px) {
+  .topbar.has-win-controls .only-wide {
+    display: none !important;
+  }
+  .topbar.has-win-controls .only-narrow {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 980px) {
   .topbar {
     padding: 0 12px;
-    gap: 10px;
+    gap: 8px;
+  }
+  .topbar.has-win-controls {
+    padding-right: 0;
   }
   .tb-actions .btn .lbl {
     display: none;
@@ -466,6 +490,16 @@
   padding-right: 0;
 }
 
+/* 左侧行情数据区独立裁剪，保证右侧时钟与窗口控制按钮在任意缩放/宽度下绝不被挤出 */
+.mkt-data {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
 .mkt .seg {
   position: relative;
   display: inline-flex;
@@ -476,7 +510,7 @@
   flex-shrink: 0;
 }
 
-.mkt .seg:not(.grow):not(.tail)::after {
+.mkt .mkt-data .seg:not(:last-child)::after {
   content: "";
   position: absolute;
   right: 0;
@@ -488,17 +522,12 @@
   opacity: 0.7;
 }
 
-.mkt .seg:first-child {
+.mkt .mkt-data .seg:first-child {
   padding-left: 0;
 }
 
-.mkt .seg.grow {
-  flex: 1;
-  min-width: 16px;
-}
-
 .mkt .seg.tail {
-  padding-right: 4px;
+  padding: 0 4px 0 8px;
   margin-left: auto;
   gap: 6px;
 }
@@ -765,7 +794,7 @@
   }
 }
 
-@media (max-width: 950px) {
+@media (max-width: 1160px) {
   .mkt {
     padding: 0 10px 0 12px;
   }
@@ -779,39 +808,36 @@
     margin-left: 7px;
   }
   .mkt .phase .ph-lbl,
-  .mkt .amt .lb {
-    display: none;
-  }
-}
-
-@media (max-width: 900px) {
+  .mkt .amt .lb,
   .mkt .spark {
     display: none;
   }
 }
 
-@media (max-width: 815px) {
-  .mkt .idx .px,
-  .mkt .kospi .nm .lg {
+@media (max-width: 980px) {
+  .mkt .seg.kospi {
     display: none;
-  }
-  .mkt .kospi .nm .sm {
-    display: inline;
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 850px) {
+  .mkt .idx .px {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
   .mkt .seg {
     padding: 0 6px;
   }
   .mkt .amt,
   .mkt .tail .xbtn,
-  .mkt .seg:first-child {
+  .mkt .mkt-data .seg:first-child {
     display: none;
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 540px) {
   .mkt .idx.third,
   .mkt .vol {
     display: none;
