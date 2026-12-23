@@ -135,6 +135,17 @@ pub fn apply_always_on_top<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Res
         .map_err(|e| format!("设置窗口置顶失败: {e}"))
 }
 
+/// 应用界面整体缩放百分比（75..=150，底层调用 WebView 原生缩放）。
+pub fn apply_ui_zoom<R: Runtime>(app: &AppHandle<R>, zoom_pct: u16) -> Result<(), String> {
+    let clamped = zoom_pct.clamp(75, 150);
+    let window = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .ok_or_else(|| "未找到主窗口".to_string())?;
+    window
+        .set_zoom(f64::from(clamped) / 100.0)
+        .map_err(|e| format!("设置界面缩放失败: {e}"))
+}
+
 /// 采集当前窗口几何状态用于持久化。
 ///
 /// 窗口处于最小化状态或尺寸无效时返回 `None`，避免覆盖有效的历史尺寸与位置。

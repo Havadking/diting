@@ -1,19 +1,70 @@
 /* 主网格布局、大盘条、顶栏、侧栏（含窄轨与分组）、响应式断点 */
 
 .app {
+  position: relative;
   display: grid;
-  grid-template-rows: 56px 1fr;
+  grid-template-rows: 50px 1fr;
   grid-template-columns: 232px 1fr;
   height: 100vh;
   transition: grid-template-columns 0.18s ease;
 }
 
 .app.with-mkt {
-  grid-template-rows: 30px 56px 1fr;
+  grid-template-rows: 34px 50px 1fr;
 }
 
 .app.rail {
   grid-template-columns: 56px 1fr;
+}
+
+/* 无边框桌面端在非最大化时绘制 1px 细腻外描边 */
+:root:not([data-maximized="true"]) .app.is-desktop::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--win-border);
+  z-index: 9999;
+}
+
+/* ---------- 自定义窗口控制按钮 ---------- */
+.win-controls {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  flex-shrink: 0;
+  margin-left: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 100%;
+  color: var(--ink-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.win-btn svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.win-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.win-btn.win-close:hover {
+  background: #e81123;
+  color: #ffffff;
 }
 
 /* ---------- 顶栏 ---------- */
@@ -21,11 +72,25 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 20px;
+  gap: 12px;
+  padding: 0 18px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
   min-width: 0;
+  user-select: none;
+}
+
+.topbar.has-win-controls {
+  padding-right: 0;
+}
+
+.topbar.has-win-controls .tb-actions {
+  margin-right: 4px;
+}
+
+.topbar.has-win-controls .win-controls {
+  border-left: 1px solid var(--line);
+  margin-left: 6px;
 }
 
 .brand {
@@ -46,7 +111,7 @@
 }
 
 .iconbtn:hover {
-  background: var(--bg);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -149,7 +214,7 @@
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--bg);
+  background: var(--hover);
   color: var(--ink);
   border-color: var(--line-strong);
 }
@@ -287,19 +352,23 @@
   width: 100%;
   height: 32px;
   padding: 0 28px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  border-radius: 9px;
+  border: 1px solid transparent;
   background: var(--bg);
   color: var(--ink);
   font-size: 12.5px;
-  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+
+.search-input:hover:not(:focus) {
+  border-color: var(--line);
 }
 
 .search-input:focus {
   outline: none;
   border-color: var(--accent);
   background: var(--card);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .search-input::placeholder {
@@ -374,30 +443,47 @@
   }
 }
 
-/* ---------- 大盘条 ---------- */
+/* ---------- 大盘条（桌面端集成无边框标题栏） ---------- */
 .mkt {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  height: 30px;
-  padding: 0 12px 0 20px;
-  background: var(--card);
+  height: 34px;
+  padding: 0 12px 0 18px;
+  background: var(--chrome);
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
   color: var(--ink-2);
   white-space: nowrap;
   overflow: hidden;
   font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.mkt.is-desktop {
+  padding-right: 0;
 }
 
 .mkt .seg {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 0 12px;
   height: 100%;
-  border-right: 1px solid var(--line);
   flex-shrink: 0;
+}
+
+.mkt .seg:not(.grow):not(.tail)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 12px;
+  background: var(--line-strong);
+  opacity: 0.7;
 }
 
 .mkt .seg:first-child {
@@ -406,15 +492,13 @@
 
 .mkt .seg.grow {
   flex: 1;
-  border-right: 0;
-  min-width: 0;
+  min-width: 16px;
 }
 
 .mkt .seg.tail {
-  border-right: 0;
-  padding-right: 0;
+  padding-right: 4px;
   margin-left: auto;
-  gap: 4px;
+  gap: 6px;
 }
 
 .mkt .phase {
@@ -638,7 +722,7 @@
 }
 
 .mkt .tail .xbtn:hover {
-  background: var(--bg);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -682,6 +766,9 @@
 @media (max-width: 950px) {
   .mkt {
     padding: 0 10px 0 12px;
+  }
+  .mkt.is-desktop {
+    padding-right: 0;
   }
   .mkt .seg {
     padding: 0 8px;
@@ -732,15 +819,15 @@
 /* ---------- 侧栏 ---------- */
 .side {
   border-right: 1px solid var(--line);
-  background: var(--card);
-  padding: 18px 12px;
+  background: var(--side-bg);
+  padding: 16px 12px;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   min-height: 0;
 }
 
@@ -873,7 +960,7 @@
 }
 
 .urow:hover {
-  background: var(--bg);
+  background: var(--hover);
 }
 
 .urow.on {
@@ -975,7 +1062,7 @@
 }
 
 .grow:hover {
-  background: var(--bg);
+  background: var(--hover);
 }
 
 .grow.on {

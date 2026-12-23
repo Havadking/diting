@@ -21,6 +21,8 @@
         "minHeight": 520,
         "center": true,
         "visible": false,
+        "decorations": false,
+        "shadow": true,
         "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
       }
     ],

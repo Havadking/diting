@@ -18,14 +18,18 @@
 }
 
 :root {
-  --bg: #f4f5f7;
+  --chrome: #eff1f5;
+  --side-bg: #f6f7fa;
+  --bg: #f3f4f7;
   --card: #ffffff;
-  --card-hover: #fbfcfe;
-  --line: #e3e6eb;
-  --line-strong: #cfd4dc;
-  --ink: #1b1f27;
-  --ink-2: #4a5160;
-  --ink-3: #8a91a0;
+  --card-hover: #fcfdff;
+  --hover: rgba(15, 23, 42, 0.048);
+  --line: rgba(15, 23, 42, 0.08);
+  --line-strong: rgba(15, 23, 42, 0.14);
+  --win-border: rgba(15, 23, 42, 0.13);
+  --ink: #181c24;
+  --ink-2: #4a5262;
+  --ink-3: #868e9e;
   --accent: #1772b4;
   --accent-soft: #e6f0f9;
   --stock-red: #d9383a;
@@ -36,8 +40,8 @@
   --danger: #ed5126;
   --sel: #dbeafe;
   --new-glow: #fff6d9;
-  --shadow: 0 1px 2px rgba(20, 30, 50, 0.05), 0 4px 14px rgba(20, 30, 50, 0.05);
-  --shadow-lg: 0 8px 30px rgba(20, 30, 50, 0.16);
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 3px 10px rgba(15, 23, 42, 0.03);
+  --shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
 
   --k-post-fg: #0a8f5b;
   --k-post-bg: #e4f5ec;
@@ -56,14 +60,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14171d;
-    --card: #1c2028;
-    --card-hover: #21262f;
-    --line: #2a2f3a;
-    --line-strong: #3a4150;
-    --ink: #e7eaf0;
+    --chrome: #11141a;
+    --side-bg: #151921;
+    --bg: #0f1218;
+    --card: #1a1e27;
+    --card-hover: #202530;
+    --hover: rgba(255, 255, 255, 0.06);
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --win-border: rgba(255, 255, 255, 0.11);
+    --ink: #e8ebf1;
     --ink-2: #b2b9c7;
-    --ink-3: #737b8c;
+    --ink-3: #747d8f;
     --accent: #5aa3e0;
     --accent-soft: #1d2f42;
     --stock-red: #f26161;
@@ -73,8 +81,8 @@
     --new-glow: #3a3320;
     --warn: #e0b04a;
     --warn-soft: rgba(224, 176, 74, 0.16);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
-    --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.5);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.22);
+    --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
     --k-post-fg: #4fd39c;
     --k-post-bg: #17352a;
     --k-reply-fg: #8fb0ff;
@@ -88,14 +96,18 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #14171d;
-  --card: #1c2028;
-  --card-hover: #21262f;
-  --line: #2a2f3a;
-  --line-strong: #3a4150;
-  --ink: #e7eaf0;
+  --chrome: #11141a;
+  --side-bg: #151921;
+  --bg: #0f1218;
+  --card: #1a1e27;
+  --card-hover: #202530;
+  --hover: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --win-border: rgba(255, 255, 255, 0.11);
+  --ink: #e8ebf1;
   --ink-2: #b2b9c7;
-  --ink-3: #737b8c;
+  --ink-3: #747d8f;
   --accent: #5aa3e0;
   --accent-soft: #1d2f42;
   --stock-red: #f26161;
@@ -105,8 +117,8 @@
   --new-glow: #3a3320;
   --warn: #e0b04a;
   --warn-soft: rgba(224, 176, 74, 0.16);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
-  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.5);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.22);
+  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
   --k-post-fg: #4fd39c;
   --k-post-bg: #17352a;
   --k-reply-fg: #8fb0ff;

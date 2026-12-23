@@ -4,9 +4,11 @@ import React, { useEffect, useState, type RefObject } from "react";
 import { THEME_LABELS } from "../store/prefs";
 import type { AppView, StatusPayload, ThemeMode } from "../types/domain";
 import { Icons } from "./Icons";
+import { WindowControls } from "./WindowControls";
 
 export interface TopBarProps {
   isDesktop: boolean;
+  showWindowControls?: boolean;
   view: AppView;
   onSwitchView: (view: AppView) => void;
   rail: boolean;
@@ -42,6 +44,7 @@ function themeIcon(theme: ThemeMode) {
 
 export const TopBar = React.memo(function TopBar({
   isDesktop,
+  showWindowControls = false,
   view,
   onSwitchView,
   rail,
@@ -98,8 +101,11 @@ export const TopBar = React.memo(function TopBar({
           : "运行中";
 
   return (
-    <header className="topbar">
-      <div className="brand">
+    <header
+      className={`topbar${showWindowControls ? " has-win-controls" : ""}`}
+      data-tauri-drag-region
+    >
+      <div className="brand" data-tauri-drag-region>
         <button
           className="iconbtn"
           title={rail ? "展开侧栏" : "收起侧栏"}
@@ -145,7 +151,7 @@ export const TopBar = React.memo(function TopBar({
         </div>
       )}
 
-      <span className="spacer" />
+      <span className="spacer" data-tauri-drag-region />
 
       <div className="view-seg" role="tablist" aria-label="视图切换">
         <button
@@ -324,6 +330,7 @@ export const TopBar = React.memo(function TopBar({
           )}
         </div>
       </div>
+      {showWindowControls && <WindowControls />}
     </header>
   );
 });

@@ -81,6 +81,7 @@ export interface DesktopSettings {
   priority_sounds: PrioritySounds;
   lan_enabled: boolean;
   lan_port: number;
+  ui_zoom: number;
   window_state: SavedWindowState | null;
 }
 
@@ -262,6 +263,7 @@ export interface DesktopSettingsPatch {
   priority_sounds?: PrioritySounds;
   lan_enabled?: boolean;
   lan_port?: number;
+  ui_zoom?: number;
 }
 
 export interface AppInfoResp {

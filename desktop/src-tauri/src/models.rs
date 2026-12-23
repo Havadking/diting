@@ -242,6 +242,8 @@ pub struct DesktopSettings {
     pub priority_sounds: PrioritySounds,
     pub lan_enabled: bool,
     pub lan_port: u16,
+    /// 界面整体缩放百分比（75..=150，默认 100）
+    pub ui_zoom: u16,
     pub window_state: Option<SavedWindowState>,
 }
 
@@ -259,6 +261,7 @@ impl Default for DesktopSettings {
             priority_sounds: PrioritySounds::default(),
             lan_enabled: false,
             lan_port: 17777,
+            ui_zoom: 100,
             window_state: None,
         }
     }
@@ -279,6 +282,7 @@ pub struct DesktopSettingsPatch {
     pub priority_sounds: Option<PrioritySounds>,
     pub lan_enabled: Option<bool>,
     pub lan_port: Option<u16>,
+    pub ui_zoom: Option<u16>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub window_state: Option<Option<SavedWindowState>>,
 }

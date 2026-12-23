@@ -461,6 +461,7 @@ pub fn run() {
             if let Some(main_win) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
                 window::restore_window_geometry(&main_win, desktop_cfg.window_state.as_ref());
                 let _ = window::apply_always_on_top(&app_handle, desktop_cfg.always_on_top);
+                let _ = window::apply_ui_zoom(&app_handle, desktop_cfg.ui_zoom);
 
                 if !desktop_cfg.start_minimized {
                     let _ = main_win.show();

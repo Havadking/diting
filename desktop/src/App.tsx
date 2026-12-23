@@ -14,6 +14,8 @@ import { VirtualFeed, type VirtualFeedHandle } from "./components/VirtualFeed";
 import { feedReducer, initialFeedState, UNGROUPED } from "./store/feedStore";
 import {
   applyTheme,
+  applyWebZoom,
+  clampUiZoom,
   loadCollapsedDates,
   loadDense,
   loadDividerTime,
@@ -24,6 +26,7 @@ import {
   loadShowMarket,
   loadTheme,
   loadView,
+  loadWebZoom,
   nextTheme,
   saveCollapsedDates,
   saveDense,
@@ -35,6 +38,8 @@ import {
   saveShowMarket,
   saveTheme,
   saveView,
+  saveWebZoom,
+  UI_ZOOM_STEP,
 } from "./store/prefs";
 import type {
   AppView,
@@ -83,6 +88,7 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [dense, setDense] = useState<boolean>(() => loadDense());
   const [showMarket, setShowMarket] = useState<boolean>(() => loadShowMarket());
+  const [webZoom, setWebZoom] = useState<number>(() => loadWebZoom());
   const [filter, setFilter] = useState<FilterState>(() => loadFilter());
   const [groupFold, setGroupFold] = useState<Set<string>>(() => loadGroupFold());
   const [toggledDates, setToggledDates] = useState<Map<string, boolean>>(() =>
@@ -137,6 +143,12 @@ export function App() {
   }, [theme]);
   useEffect(() => saveDense(dense), [dense]);
   useEffect(() => saveShowMarket(showMarket), [showMarket]);
+  useEffect(() => {
+    if (!transport.isDesktop) {
+      applyWebZoom(webZoom);
+      saveWebZoom(webZoom);
+    }
+  }, [transport.isDesktop, webZoom]);
   useEffect(() => saveFilter(filter), [filter]);
   useEffect(() => saveGroupFold(groupFold), [groupFold]);
   useEffect(() => saveCollapsedDates(toggledDates, todayDate), [toggledDates, todayDate]);
@@ -260,9 +272,49 @@ export function App() {
     };
   }, []);
 
-  // 全局快捷键：/ 聚焦搜索框
+  const uiZoom = transport.isDesktop ? clampUiZoom(state.desktop.ui_zoom) : webZoom;
+  const uiZoomRef = useRef(uiZoom);
+  uiZoomRef.current = uiZoom;
+
+  const handleChangeUiZoom = useCallback(
+    async (nextPct: number, showToast = false) => {
+      const clamped = clampUiZoom(nextPct);
+      if (transport.isDesktop) {
+        try {
+          const updated = await transport.updateDesktopSettings({ ui_zoom: clamped });
+          dispatch({ type: "desktop", desktop: updated });
+          if (showToast) toast(`界面缩放 ${updated.ui_zoom}%`);
+        } catch (e) {
+          toast(`缩放设置失败：${(e as Error).message}`, "error");
+        }
+      } else {
+        setWebZoom(clamped);
+        if (showToast) toast(`界面缩放 ${clamped}%`);
+      }
+    },
+    [transport, toast],
+  );
+
+  // 全局快捷键：/ 聚焦搜索框，Ctrl + +/-/0 调节界面缩放
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          void handleChangeUiZoom(uiZoomRef.current + UI_ZOOM_STEP, true);
+          return;
+        }
+        if (e.key === "-") {
+          e.preventDefault();
+          void handleChangeUiZoom(uiZoomRef.current - UI_ZOOM_STEP, true);
+          return;
+        }
+        if (e.key === "0") {
+          e.preventDefault();
+          void handleChangeUiZoom(100, true);
+          return;
+        }
+      }
       if (e.key !== "/") return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -271,7 +323,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [handleChangeUiZoom]);
 
   // 响应原生通知点击定位（diting:focus_item）
   const handleFocusItem = useCallback(
@@ -692,6 +744,7 @@ export function App() {
 
   const appCls = [
     "app",
+    transport.isDesktop && "is-desktop",
     rail && "rail",
     dense && "dense",
     showMarket && "with-mkt",
@@ -703,11 +756,16 @@ export function App() {
   return (
     <div className={appCls}>
       {showMarket && (
-        <MarketStrip data={state.market} onHide={() => setShowMarket(false)} />
+        <MarketStrip
+          data={state.market}
+          onHide={() => setShowMarket(false)}
+          isDesktop={transport.isDesktop}
+        />
       )}
 
       <TopBar
         isDesktop={transport.isDesktop}
+        showWindowControls={transport.isDesktop && !showMarket}
         view={view}
         onSwitchView={setView}
         rail={rail}
@@ -833,6 +891,8 @@ export function App() {
           groups={state.groups}
           config={state.config}
           desktop={state.desktop}
+          uiZoom={uiZoom}
+          onChangeUiZoom={(pct) => void handleChangeUiZoom(pct)}
           onClose={() => setSettingsOpen(false)}
           onConfigSaved={handleConfigSaved}
           onDesktopUpdated={handleDesktopUpdated}

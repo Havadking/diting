@@ -64,6 +64,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   },
   lan_enabled: false,
   lan_port: 17777,
+  ui_zoom: 100,
   window_state: null,
 };
 

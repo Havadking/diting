@@ -469,6 +469,11 @@ pub fn normalize_desktop_settings(s: &mut DesktopSettings) {
     if s.lan_port == 0 {
         s.lan_port = dflt.lan_port;
     }
+    if s.ui_zoom == 0 {
+        s.ui_zoom = dflt.ui_zoom;
+    } else {
+        s.ui_zoom = s.ui_zoom.clamp(75, 150);
+    }
 }
 
 /// 读取 `desktop-settings.json`；文件不存在或损坏时回退默认值。
@@ -531,6 +536,9 @@ pub fn apply_desktop_settings_patch(
     }
     if let Some(v) = patch.lan_port {
         current.lan_port = v;
+    }
+    if let Some(v) = patch.ui_zoom {
+        current.ui_zoom = v;
     }
     if let Some(ws) = patch.window_state {
         current.window_state = ws;
@@ -718,12 +726,14 @@ mod tests {
         let p = tmp_file("desktop-settings.json");
         let mut settings = load_desktop_settings(&p).unwrap();
         assert!(settings.close_to_tray);
+        assert_eq!(settings.ui_zoom, 100);
         apply_desktop_settings_patch(
             &mut settings,
             DesktopSettingsPatch {
                 always_on_top: Some(true),
                 sound_volume: Some(150), // 应截断到 100
                 default_sound: Some("invalid_sound".into()), // 应回退 ding
+                ui_zoom: Some(200), // 应截断到 150
                 ..Default::default()
             },
         );
@@ -732,6 +742,25 @@ mod tests {
         assert!(loaded.always_on_top);
         assert_eq!(loaded.sound_volume, 100);
         assert_eq!(loaded.default_sound, "ding");
+        assert_eq!(loaded.ui_zoom, 150);
+
+        apply_desktop_settings_patch(
+            &mut settings,
+            DesktopSettingsPatch {
+                ui_zoom: Some(50), // 应截断到 75
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.ui_zoom, 75);
+
+        apply_desktop_settings_patch(
+            &mut settings,
+            DesktopSettingsPatch {
+                ui_zoom: Some(0), // 0 应回退默认 100
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.ui_zoom, 100);
 
         let mut u = UserConfig {
             uid: "1".into(),

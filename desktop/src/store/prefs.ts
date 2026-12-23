@@ -13,7 +13,31 @@ const KEYS = {
   collapsed: "diting.collapsed",
   lastSeenKey: "diting.lastSeenKey",
   dividerTime: "diting.dividerTime",
+  zoom: "diting.zoom",
 } as const;
+
+export const UI_ZOOM_MIN = 75;
+export const UI_ZOOM_MAX = 150;
+export const UI_ZOOM_STEP = 5;
+export const UI_ZOOM_PRESETS = [80, 90, 100, 110, 125, 140] as const;
+
+export function clampUiZoom(pct: number): number {
+  if (!Number.isFinite(pct) || pct <= 0) return 100;
+  return Math.max(UI_ZOOM_MIN, Math.min(UI_ZOOM_MAX, Math.round(pct)));
+}
+
+export function loadWebZoom(): number {
+  return clampUiZoom(readJson<number>(KEYS.zoom, 100));
+}
+
+export function saveWebZoom(pct: number): void {
+  writeJson(KEYS.zoom, clampUiZoom(pct));
+}
+
+export function applyWebZoom(pct: number): void {
+  const clamped = clampUiZoom(pct);
+  document.documentElement.style.zoom = clamped === 100 ? "" : `${clamped}%`;
+}
 
 export const THEME_MODES: readonly ThemeMode[] = ["system", "light", "dark"];
 

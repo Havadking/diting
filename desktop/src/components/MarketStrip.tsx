@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import type { MarketKospi, MarketPayload, MarketPhase } from "../types/domain";
 import { Icons } from "./Icons";
+import { WindowControls } from "./WindowControls";
 
 const PHASE_META: Record<MarketPhase, { cls: string; lbl: string }> = {
   pre: { cls: "pre", lbl: "集合竞价" },
@@ -87,22 +88,28 @@ function KospiSpark({ k }: { k: MarketKospi }) {
 export interface MarketStripProps {
   data: MarketPayload | null;
   onHide: () => void;
+  isDesktop?: boolean;
 }
 
-export const MarketStrip = React.memo(function MarketStrip({ data, onHide }: MarketStripProps) {
+export const MarketStrip = React.memo(function MarketStrip({
+  data,
+  onHide,
+  isDesktop = false,
+}: MarketStripProps) {
   if (!data) {
     return (
-      <div className="mkt">
-        <span className="seg">
+      <div className={`mkt${isDesktop ? " is-desktop" : ""}`} data-tauri-drag-region>
+        <span className="seg" data-tauri-drag-region>
           <span className="muted">行情加载中…</span>
         </span>
-        <span className="seg grow" />
-        <span className="seg tail">
+        <span className="seg grow" data-tauri-drag-region />
+        <span className="seg tail" data-tauri-drag-region>
           <BeijingClock title="北京时间" />
           <button className="xbtn" title="隐藏大盘条" onClick={onHide}>
             {Icons.x}
           </button>
         </span>
+        {isDesktop && <WindowControls />}
       </div>
     );
   }
@@ -121,8 +128,9 @@ export const MarketStrip = React.memo(function MarketStrip({ data, onHide }: Mar
 
   return (
     <div
-      className={`mkt${stale ? " stale" : ""}`}
+      className={`mkt${stale ? " stale" : ""}${isDesktop ? " is-desktop" : ""}`}
       title={data.trade_date ? `交易日 ${data.trade_date}` : undefined}
+      data-tauri-drag-region
     >
       <span className="seg">
         <span className="phase">
@@ -212,14 +220,15 @@ export const MarketStrip = React.memo(function MarketStrip({ data, onHide }: Mar
         </span>
       )}
 
-      <span className="seg grow" />
+      <span className="seg grow" data-tauri-drag-region />
 
-      <span className="seg tail">
+      <span className="seg tail" data-tauri-drag-region>
         <BeijingClock title={data.at ? `北京时间 · 行情 ${data.at}` : "北京时间"} />
         <button className="xbtn" title="隐藏大盘条" onClick={onHide}>
           {Icons.x}
         </button>
       </span>
+      {isDesktop && <WindowControls />}
     </div>
   );
 });

@@ -197,12 +197,16 @@ pub fn update_desktop_settings(
 ) -> Result<DesktopSettings, String> {
     let want_top = patch.always_on_top;
     let want_autostart = patch.autostart;
+    let want_zoom = patch.ui_zoom;
 
     if let Some(enabled) = want_autostart {
         state.sync_autostart(&app, enabled)?;
     }
     if let Some(enabled) = want_top {
         window::apply_always_on_top(&app, enabled)?;
+    }
+    if let Some(zoom_pct) = want_zoom {
+        window::apply_ui_zoom(&app, zoom_pct)?;
     }
 
     let next = state

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import type { DitingTransport } from "../api/transport";
 import { PALETTE, PRIORITY_LABELS } from "../store/feedStore";
+import { UI_ZOOM_MAX, UI_ZOOM_MIN, UI_ZOOM_PRESETS, UI_ZOOM_STEP } from "../store/prefs";
 import type {
   AppConfig,
   AppInfoResp,
@@ -38,6 +39,8 @@ export interface SettingsDrawerProps {
   groups: GroupConfig[];
   config: AppConfig;
   desktop: DesktopSettings;
+  uiZoom: number;
+  onChangeUiZoom: (pct: number) => void;
   onClose: () => void;
   onConfigSaved: (resp: ManageConfigResp) => void;
   onDesktopUpdated: (next: DesktopSettings) => void;
@@ -74,6 +77,8 @@ export function SettingsDrawer({
   groups,
   config,
   desktop,
+  uiZoom,
+  onChangeUiZoom,
   onClose,
   onConfigSaved,
   onDesktopUpdated,
@@ -404,6 +409,7 @@ export function SettingsDrawer({
         default_sound: pendDesktop.default_sound,
         sound_volume: pendDesktop.sound_volume,
         priority_sounds: pendDesktop.priority_sounds,
+        ui_zoom: uiZoom,
       });
       onDesktopUpdated(deskResp);
 
@@ -850,6 +856,42 @@ export function SettingsDrawer({
 
           {tab === "desktop" && (
             <>
+              <div className="section-box">
+                <h4>界面缩放</h4>
+                <div className="zoom-presets">
+                  {UI_ZOOM_PRESETS.map((pct) => (
+                    <button
+                      type="button"
+                      key={pct}
+                      className={`zoom-chip${uiZoom === pct ? " on" : ""}`}
+                      onClick={() => onChangeUiZoom(pct)}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+                <div className="zoom-slider-row">
+                  <input
+                    type="range"
+                    aria-label="界面缩放比例"
+                    min={UI_ZOOM_MIN}
+                    max={UI_ZOOM_MAX}
+                    step={UI_ZOOM_STEP}
+                    value={uiZoom}
+                    onChange={(e) => onChangeUiZoom(Number(e.target.value))}
+                  />
+                  <b className="val-mono">{uiZoom}%</b>
+                  <button
+                    type="button"
+                    className="btn quiet"
+                    disabled={uiZoom === 100}
+                    onClick={() => onChangeUiZoom(100)}
+                  >
+                    重置
+                  </button>
+                </div>
+              </div>
+
               {transport.isDesktop && (
                 <div className="section-box">
                   <h4>窗口与托盘</h4>
