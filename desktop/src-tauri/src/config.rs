@@ -16,8 +16,8 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AppConfig, DesktopSettings, DesktopSettingsPatch, GroupConfig, ManageConfigReq,
-    ManageConfigResp, ManageUserPatch, PrioritySounds, RawConfigFile, RawUserEntry, UserConfig,
-    UserSource, WatchPriority, SOUND_IDS,
+    ManageConfigResp, ManageUserPatch, PrioritySounds, RawConfigFile, RawUserEntry,
+    TtsVoiceOption, UserConfig, UserSource, WatchPriority, DEFAULT_DOUBAO_VOICE, SOUND_IDS,
 };
 
 /// 原子写入美化 JSON（先写同目录临时文件再 `sync_all` + `rename`）。
@@ -83,6 +83,20 @@ pub fn clean_sound(value: Option<&str>) -> Option<String> {
     }
 }
 
+/// 校验并归一化用户语音音色 ID（允许 ASCII 字母、数字、下划线、连字符，最长 120 字符）。
+pub fn clean_tts_voice(value: Option<&str>) -> Option<String> {
+    let s = value.unwrap_or("").trim();
+    if !s.is_empty()
+        && s.len() <= 120
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+    {
+        Some(s.to_string())
+    } else {
+        None
+    }
+}
+
 fn clean_opt_str(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)
@@ -133,6 +147,7 @@ pub fn list_users(cfg: &RawConfigFile) -> Vec<UserConfig> {
                 hidden: u.hidden.unwrap_or(false),
                 sound: clean_sound(u.sound.as_deref()),
                 tts: u.tts.unwrap_or(false),
+                tts_voice: clean_tts_voice(u.tts_voice.as_deref()),
                 check_appends: if src == UserSource::Guba {
                     Some(u.check_appends.unwrap_or(false))
                 } else {
@@ -268,6 +283,7 @@ pub fn apply_manage_config(
                 hidden: u.hidden.filter(|&v| v),
                 sound: clean_sound(u.sound.as_deref()),
                 tts: u.tts.filter(|&v| v),
+                tts_voice: clean_tts_voice(u.tts_voice.as_deref()),
                 check_appends: if src == UserSource::Guba {
                     u.check_appends.filter(|&v| v)
                 } else {
@@ -356,6 +372,9 @@ pub fn apply_manage_config(
                         }
                         if let Some(tts) = p.tts {
                             u.tts = if tts { Some(true) } else { None };
+                        }
+                        if let Some(voice_opt) = &p.tts_voice {
+                            u.tts_voice = clean_tts_voice(voice_opt.as_deref());
                         }
                         if let Some(prio) = p.priority {
                             u.priority = if prio == WatchPriority::Normal {
@@ -474,6 +493,31 @@ pub fn normalize_desktop_settings(s: &mut DesktopSettings) {
     } else {
         s.ui_zoom = s.ui_zoom.clamp(75, 150);
     }
+    s.tts_provider = match s.tts_provider.trim() {
+        "doubao" => "doubao".to_string(),
+        _ => "system".to_string(),
+    };
+    s.doubao_api_key = s.doubao_api_key.trim().to_string();
+    s.doubao_default_voice = clean_tts_voice(Some(&s.doubao_default_voice))
+        .unwrap_or_else(|| DEFAULT_DOUBAO_VOICE.to_string());
+    let mut seen_voices = HashSet::new();
+    let mut cleaned_voices = Vec::with_capacity(s.doubao_custom_voices.len());
+    for v in &s.doubao_custom_voices {
+        if let Some(id) = clean_tts_voice(Some(&v.id)) {
+            if seen_voices.insert(id.clone()) {
+                let label = v.label.trim();
+                cleaned_voices.push(TtsVoiceOption {
+                    label: if label.is_empty() {
+                        id.clone()
+                    } else {
+                        label.chars().take(40).collect()
+                    },
+                    id,
+                });
+            }
+        }
+    }
+    s.doubao_custom_voices = cleaned_voices;
 }
 
 /// 读取 `desktop-settings.json`；文件不存在或损坏时回退默认值。
@@ -542,6 +586,18 @@ pub fn apply_desktop_settings_patch(
     }
     if let Some(ws) = patch.window_state {
         current.window_state = ws;
+    }
+    if let Some(v) = patch.tts_provider {
+        current.tts_provider = v;
+    }
+    if let Some(v) = patch.doubao_api_key {
+        current.doubao_api_key = v;
+    }
+    if let Some(v) = patch.doubao_default_voice {
+        current.doubao_default_voice = v;
+    }
+    if let Some(v) = patch.doubao_custom_voices {
+        current.doubao_custom_voices = v;
     }
     normalize_desktop_settings(current);
 }
@@ -773,6 +829,7 @@ mod tests {
             hidden: false,
             sound: None,
             tts: false,
+            tts_voice: None,
             check_appends: Some(false),
             priority: WatchPriority::High,
         };
@@ -781,6 +838,32 @@ mod tests {
         assert_eq!(resolve_user_sound(&u, &loaded).as_deref(), Some("coin"));
         u.mute = true;
         assert_eq!(resolve_user_sound(&u, &loaded), None);
+
+        // 豆包 TTS 配置与局域网脱敏校验
+        apply_desktop_settings_patch(
+            &mut settings,
+            DesktopSettingsPatch {
+                tts_provider: Some("doubao".into()),
+                doubao_api_key: Some("  secret-key-123  ".into()),
+                doubao_default_voice: Some("multi_male_taocheng_v3_uranus_bigtts".into()),
+                doubao_custom_voices: Some(vec![
+                    TtsVoiceOption {
+                        id: "custom_v3_voice".into(),
+                        label: "自定义音色".into(),
+                    },
+                    TtsVoiceOption {
+                        id: "custom_v3_voice".into(),
+                        label: "重复应去重".into(),
+                    },
+                ]),
+                ..Default::default()
+            },
+        );
+        assert_eq!(settings.tts_provider, "doubao");
+        assert_eq!(settings.doubao_api_key, "secret-key-123");
+        assert_eq!(settings.doubao_default_voice, "multi_male_taocheng_v3_uranus_bigtts");
+        assert_eq!(settings.doubao_custom_voices.len(), 1);
+        assert_eq!(settings.redacted_for_lan().doubao_api_key, "");
 
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }

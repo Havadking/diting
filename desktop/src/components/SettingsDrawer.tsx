@@ -10,6 +10,8 @@ import type {
   DesktopSettings,
   GroupConfig,
   ManageConfigResp,
+  TtsProvider,
+  TtsVoiceOption,
   UserConfig,
   UserSource,
   WatchPriority,
@@ -18,6 +20,13 @@ import { playSound, SOUNDS } from "../utils/sound";
 import { Icons } from "./Icons";
 
 type TabId = "users" | "groups" | "engine" | "desktop";
+
+const PRESET_DOUBAO_VOICES: TtsVoiceOption[] = [
+  { id: "multi_female_tuanzi_v3_uranus_bigtts", label: "团子" },
+  { id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", label: "小何（台湾）" },
+  { id: "multi_male_taocheng_v3_uranus_bigtts", label: "陶成" },
+  { id: "zh_female_cancan_mars_bigtts", label: "灿灿" },
+];
 
 interface PendingUser {
   uid: string;
@@ -29,6 +38,7 @@ interface PendingUser {
   hidden: boolean;
   sound: string | null;
   tts: boolean;
+  tts_voice: string | null;
   check_appends: boolean | null;
   priority: WatchPriority;
 }
@@ -64,6 +74,7 @@ function toPendingUsers(users: UserConfig[]): Record<string, PendingUser> {
       hidden: Boolean(u.hidden),
       sound: u.sound ?? null,
       tts: Boolean(u.tts),
+      tts_voice: u.tts_voice ?? null,
       check_appends: u.check_appends,
       priority: u.priority || "normal",
     };
@@ -107,7 +118,12 @@ export function SettingsDrawer({
   const [pendDesktop, setPendDesktop] = useState<DesktopSettings>(() => ({
     ...desktop,
     priority_sounds: { ...desktop.priority_sounds },
+    doubao_custom_voices: [...(desktop.doubao_custom_voices || [])],
   }));
+  const [showDoubaoKey, setShowDoubaoKey] = useState(false);
+  const [newVoiceId, setNewVoiceId] = useState("");
+  const [newVoiceLabel, setNewVoiceLabel] = useState("");
+  const [testingTts, setTestingTts] = useState(false);
 
   // 添加用户表单
   const [addSrc, setAddSrc] = useState<UserSource>("guba");
@@ -139,6 +155,7 @@ export function SettingsDrawer({
     setPendDesktop({
       ...desktop,
       priority_sounds: { ...desktop.priority_sounds },
+      doubao_custom_voices: [...(desktop.doubao_custom_voices || [])],
     });
     setLanRunning(Boolean(desktop.lan_enabled));
     setLanPort(desktop.lan_port || 17777);
@@ -311,16 +328,76 @@ export function SettingsDrawer({
     }
   };
 
-  const handleTestTts = async (text = "谛听语音播报测试") => {
+  const allVoices: TtsVoiceOption[] = (() => {
+    const seen = new Set<string>();
+    const list: TtsVoiceOption[] = [];
+    for (const v of [...PRESET_DOUBAO_VOICES, ...(pendDesktop.doubao_custom_voices || [])]) {
+      const id = v.id.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push({ id, label: v.label.trim() || id });
+    }
+    return list;
+  })();
+
+  const handleAddCustomVoice = () => {
+    const id = newVoiceId.trim();
+    if (!id) return;
+    if (!/^[A-Za-z0-9_.-]{1,120}$/.test(id)) {
+      toast("音色 ID 仅支持字母、数字、下划线和连字符", "error");
+      return;
+    }
+    if (allVoices.some((v) => v.id === id)) {
+      toast("该音色已存在", "error");
+      return;
+    }
+    const label = newVoiceLabel.trim() || id;
+    setPendDesktop((d) => ({
+      ...d,
+      doubao_custom_voices: [...(d.doubao_custom_voices || []), { id, label }],
+    }));
+    setNewVoiceId("");
+    setNewVoiceLabel("");
+  };
+
+  const handleRemoveCustomVoice = (id: string) => {
+    setPendDesktop((d) => ({
+      ...d,
+      doubao_custom_voices: (d.doubao_custom_voices || []).filter((v) => v.id !== id),
+      doubao_default_voice:
+        d.doubao_default_voice === id ? PRESET_DOUBAO_VOICES[0].id : d.doubao_default_voice,
+    }));
+    setPendUsers((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (next[k].tts_voice === id) {
+          next[k] = { ...next[k], tts_voice: null };
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleTestTts = async (text = "谛听语音播报测试", voiceOverride?: string) => {
+    setTestingTts(true);
     try {
-      await transport.controlMonitor({
+      const isDoubao = pendDesktop.tts_provider === "doubao";
+      const resp = await transport.controlMonitor({
         action: "test_tts",
         text,
         rate: Number(ttsRate) || 1.0,
         volume: Math.round(Number(ttsVolume) || 80),
+        voice: isDoubao ? voiceOverride || pendDesktop.doubao_default_voice : undefined,
+        provider: pendDesktop.tts_provider,
+        api_key: isDoubao ? pendDesktop.doubao_api_key : undefined,
       });
+      if (resp && resp.ok === false) {
+        toast(resp.error || "语音测试失败", "error");
+      }
     } catch (e) {
       toast(`语音测试失败：${(e as Error).message}`, "error");
+    } finally {
+      setTestingTts(false);
     }
   };
 
@@ -376,6 +453,7 @@ export function SettingsDrawer({
           hidden: Boolean(p?.hidden),
           sound: p?.sound || null,
           tts: Boolean(p?.tts),
+          tts_voice: p?.tts_voice || null,
           check_appends: orig.source === "guba" ? Boolean(p?.check_appends) : null,
           priority: p?.priority || "normal",
         };
@@ -410,6 +488,10 @@ export function SettingsDrawer({
         sound_volume: pendDesktop.sound_volume,
         priority_sounds: pendDesktop.priority_sounds,
         ui_zoom: uiZoom,
+        tts_provider: pendDesktop.tts_provider,
+        doubao_api_key: pendDesktop.doubao_api_key.trim(),
+        doubao_default_voice: pendDesktop.doubao_default_voice,
+        doubao_custom_voices: pendDesktop.doubao_custom_voices,
       });
       onDesktopUpdated(deskResp);
 
@@ -598,6 +680,38 @@ export function SettingsDrawer({
                               </option>
                             ))}
                           </select>
+                          {pendDesktop.tts_provider === "doubao" && (
+                            <select
+                              className="grp-sel snd-sel"
+                              value={p.tts_voice || ""}
+                              disabled={!p.tts || p.mute || p.hidden}
+                              title="播报音色"
+                              onChange={(e) => {
+                                const v = e.target.value || null;
+                                updUser(k, { tts_voice: v });
+                                if (
+                                  p.tts &&
+                                  !p.mute &&
+                                  !p.hidden &&
+                                  pendDesktop.doubao_api_key.trim()
+                                ) {
+                                  const label =
+                                    allVoices.find((item) => item.id === v)?.label || "默认";
+                                  void handleTestTts(
+                                    `${p.name || u.name}，当前音色${label}`,
+                                    v || pendDesktop.doubao_default_voice,
+                                  );
+                                }
+                              }}
+                            >
+                              <option value="">跟随默认</option>
+                              {allVoices.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </div>
                       </div>
 
@@ -622,7 +736,10 @@ export function SettingsDrawer({
                             const next = !p.tts;
                             updUser(k, { tts: next });
                             if (next && !p.mute && !p.hidden) {
-                              void handleTestTts(`已开启 ${p.name || u.name} 语音播报`);
+                              void handleTestTts(
+                                `已开启 ${p.name || u.name} 语音播报`,
+                                p.tts_voice || pendDesktop.doubao_default_voice,
+                              );
                             }
                           }}
                         >
@@ -1100,6 +1217,114 @@ export function SettingsDrawer({
                 <h4>语音播报</h4>
                 <div className="cfg-row">
                   <label>
+                    引擎
+                    <select
+                      className="grp-sel"
+                      value={pendDesktop.tts_provider}
+                      onChange={(e) =>
+                        setPendDesktop((d) => ({
+                          ...d,
+                          tts_provider: e.target.value as TtsProvider,
+                        }))
+                      }
+                    >
+                      <option value="system">系统语音</option>
+                      <option value="doubao">豆包 3.0</option>
+                    </select>
+                  </label>
+                  {pendDesktop.tts_provider === "doubao" && (
+                    <label>
+                      默认音色
+                      <select
+                        className="grp-sel"
+                        value={pendDesktop.doubao_default_voice}
+                        onChange={(e) =>
+                          setPendDesktop((d) => ({
+                            ...d,
+                            doubao_default_voice: e.target.value,
+                          }))
+                        }
+                      >
+                        {allVoices.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {pendDesktop.tts_provider === "doubao" && (
+                  <>
+                    <div className="cfg-row">
+                      <label>
+                        API Key
+                        <input
+                          type={showDoubaoKey ? "text" : "password"}
+                          className="input-text tts-key-input"
+                          placeholder="X-Api-Key"
+                          value={pendDesktop.doubao_api_key}
+                          onChange={(e) =>
+                            setPendDesktop((d) => ({
+                              ...d,
+                              doubao_api_key: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn quiet"
+                        onClick={() => setShowDoubaoKey((v) => !v)}
+                      >
+                        {showDoubaoKey ? "隐藏" : "显示"}
+                      </button>
+                    </div>
+                    <div className="cfg-row">
+                      <input
+                        type="text"
+                        className="input-text tts-voice-id-input"
+                        placeholder="新增音色 ID"
+                        value={newVoiceId}
+                        onChange={(e) => setNewVoiceId(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="input-text tts-voice-label-input"
+                        placeholder="名称"
+                        value={newVoiceLabel}
+                        onChange={(e) => setNewVoiceLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddCustomVoice();
+                          }
+                        }}
+                      />
+                      <button type="button" className="btn" onClick={handleAddCustomVoice}>
+                        添加音色
+                      </button>
+                    </div>
+                    {(pendDesktop.doubao_custom_voices || []).length > 0 && (
+                      <div className="tts-voice-chips">
+                        {(pendDesktop.doubao_custom_voices || []).map((v) => (
+                          <span key={v.id} className="tts-voice-chip" title={v.id}>
+                            {v.label}
+                            <button
+                              type="button"
+                              aria-label={`删除 ${v.label}`}
+                              onClick={() => handleRemoveCustomVoice(v.id)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                <div className="cfg-row">
+                  <label>
                     语速
                     <input
                       type="range"
@@ -1126,9 +1351,10 @@ export function SettingsDrawer({
                   <button
                     type="button"
                     className="btn"
+                    disabled={testingTts}
                     onClick={() => handleTestTts("谛听语音播报测试，当前语速正常")}
                   >
-                    测试语音
+                    {testingTts ? "合成中…" : "测试语音"}
                   </button>
                 </div>
               </div>

@@ -6,6 +6,12 @@ export type UserSource = "guba" | "ths";
 export type MarketPhase = "pre" | "open" | "lunch" | "closed" | "holiday";
 export type SoundId = "ding" | "double" | "chime" | "bell" | "coin" | "drop" | "alert";
 export type ThemeMode = "system" | "light" | "dark";
+export type TtsProvider = "system" | "doubao";
+
+export interface TtsVoiceOption {
+  id: string;
+  label: string;
+}
 
 export interface MessageEntry {
   key: string;
@@ -33,6 +39,7 @@ export interface UserConfig {
   hidden: boolean;
   sound: string | null;
   tts: boolean;
+  tts_voice: string | null;
   check_appends: boolean | null;
   priority: WatchPriority;
 }
@@ -83,6 +90,10 @@ export interface DesktopSettings {
   lan_port: number;
   ui_zoom: number;
   window_state: SavedWindowState | null;
+  tts_provider: TtsProvider;
+  doubao_api_key: string;
+  doubao_default_voice: string;
+  doubao_custom_voices: TtsVoiceOption[];
 }
 
 export interface MarketIndex {
@@ -197,10 +208,14 @@ export interface ControlMonitorParams {
   text?: string;
   rate?: number;
   volume?: number;
+  voice?: string;
+  provider?: TtsProvider;
+  api_key?: string;
 }
 
 export interface ControlMonitorResp {
   ok: boolean;
+  error?: string;
 }
 
 export interface ProbeUserParams {
@@ -231,6 +246,7 @@ export interface ManageConfigUserUpdate {
   hidden: boolean;
   sound: string | null;
   tts: boolean;
+  tts_voice: string | null;
   check_appends?: boolean | null;
   priority: WatchPriority;
 }
@@ -264,6 +280,10 @@ export interface DesktopSettingsPatch {
   lan_enabled?: boolean;
   lan_port?: number;
   ui_zoom?: number;
+  tts_provider?: TtsProvider;
+  doubao_api_key?: string;
+  doubao_default_voice?: string;
+  doubao_custom_voices?: TtsVoiceOption[];
 }
 
 export interface AppInfoResp {

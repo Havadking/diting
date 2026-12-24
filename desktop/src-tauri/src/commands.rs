@@ -77,13 +77,17 @@ pub fn get_item_by_key(
 
 /// 控制监控引擎运行态与桌面工具动作。
 #[tauri::command(rename_all = "snake_case")]
-pub fn control_monitor(
+#[allow(clippy::too_many_arguments)]
+pub async fn control_monitor(
     app: AppHandle,
     state: State<'_, AppState>,
     action: String,
     text: Option<String>,
     rate: Option<f64>,
     volume: Option<u8>,
+    voice: Option<String>,
+    provider: Option<String>,
+    api_key: Option<String>,
 ) -> Result<ActionResp, String> {
     match action.as_str() {
         "start" => {
@@ -114,17 +118,20 @@ pub fn control_monitor(
                 error: None,
             })
         }
-        "test_tts" => {
-            let ok = state.engine.test_tts(text, rate, volume);
-            Ok(ActionResp {
-                ok,
-                error: if ok {
-                    None
-                } else {
-                    Some("当前环境不可用或音量为 0".to_string())
-                },
-            })
-        }
+        "test_tts" => match state
+            .engine
+            .test_tts(text, rate, volume, voice, provider, api_key)
+            .await
+        {
+            Ok(()) => Ok(ActionResp {
+                ok: true,
+                error: None,
+            }),
+            Err(err) => Ok(ActionResp {
+                ok: false,
+                error: Some(err),
+            }),
+        },
         "stop_tts" => {
             state.engine.stop_tts();
             Ok(ActionResp {

@@ -66,6 +66,10 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   lan_port: 17777,
   ui_zoom: 100,
   window_state: null,
+  tts_provider: "system",
+  doubao_api_key: "",
+  doubao_default_voice: "multi_female_tuanzi_v3_uranus_bigtts",
+  doubao_custom_voices: [],
 };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {

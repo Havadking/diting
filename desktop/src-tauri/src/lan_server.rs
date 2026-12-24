@@ -416,7 +416,8 @@ async fn api_snapshot(
     State(st): State<LanRouterState>,
     Query(q): Query<SnapshotQuery>,
 ) -> Response {
-    let snap = st.engine.snapshot(q.limit.unwrap_or(300));
+    let mut snap = st.engine.snapshot(q.limit.unwrap_or(300));
+    snap.desktop = snap.desktop.redacted_for_lan();
     ok_json(&snap)
 }
 
@@ -509,7 +510,7 @@ async fn api_info(State(st): State<LanRouterState>) -> Response {
 }
 
 async fn api_desktop_settings(State(st): State<LanRouterState>) -> Response {
-    let settings = st.engine.desktop_settings();
+    let settings = st.engine.desktop_settings().redacted_for_lan();
     ok_json(&settings)
 }
 
@@ -534,14 +535,21 @@ async fn api_control(
             st.engine.test_toast();
             ok_value(json!({ "ok": true }))
         }
-        "test_tts" => {
-            let ok = st.engine.test_tts(req.text, req.rate, req.volume);
-            if ok {
-                ok_value(json!({ "ok": true }))
-            } else {
-                err_json(StatusCode::BAD_REQUEST, "当前环境不支持语音播报或音量为 0")
-            }
-        }
+        "test_tts" => match st
+            .engine
+            .test_tts(
+                req.text,
+                req.rate,
+                req.volume,
+                req.voice,
+                req.provider,
+                req.api_key,
+            )
+            .await
+        {
+            Ok(()) => ok_value(json!({ "ok": true })),
+            Err(e) => err_json(StatusCode::BAD_REQUEST, e),
+        },
         "stop_tts" => {
             st.engine.stop_tts();
             ok_value(json!({ "ok": true }))

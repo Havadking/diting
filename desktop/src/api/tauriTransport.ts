@@ -98,6 +98,9 @@ export function createTauriTransport(): DitingTransport {
         text: params.text,
         rate: params.rate,
         volume: params.volume,
+        voice: params.voice,
+        provider: params.provider,
+        api_key: params.api_key,
       });
     },
 

@@ -30,6 +30,16 @@ pub const PALETTE: &[(&str, &str)] = &[
 /// 内置 Web Audio 合成提示音 id 列表。
 pub const SOUND_IDS: &[&str] = &["ding", "double", "chime", "bell", "coin", "drop", "alert"];
 
+/// 豆包语音合成大模型 3.0 默认音色 ID。
+pub const DEFAULT_DOUBAO_VOICE: &str = "multi_female_tuanzi_v3_uranus_bigtts";
+
+/// 语音播报自定义音色项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TtsVoiceOption {
+    pub id: String,
+    pub label: String,
+}
+
 /// 反序列化辅助：区分 JSON 中字段「缺省」(None) 与「显式传 null」(Some(None))。
 pub fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
@@ -155,6 +165,9 @@ pub struct UserConfig {
     /// 用户专属提示音 id，`None` 时按 `priority` / 默认音
     pub sound: Option<String>,
     pub tts: bool,
+    /// 用户专属语音播报音色 id，`None` 时跟随全局默认音色
+    #[serde(default)]
+    pub tts_voice: Option<String>,
     /// 仅股吧有效：`Some(bool)`；同花顺恒为 `None`
     pub check_appends: Option<bool>,
     #[serde(default)]
@@ -245,6 +258,14 @@ pub struct DesktopSettings {
     /// 界面整体缩放百分比（75..=150，默认 100）
     pub ui_zoom: u16,
     pub window_state: Option<SavedWindowState>,
+    /// 语音播报引擎：`"system"`（Windows 原生）或 `"doubao"`（豆包 3.0）
+    pub tts_provider: String,
+    /// 豆包语音合成 3.0 API Key（本地 `desktop-settings.json` 存储，局域网接口脱敏）
+    pub doubao_api_key: String,
+    /// 豆包语音全局默认音色 ID
+    pub doubao_default_voice: String,
+    /// 用户手动添加的额外豆包音色列表
+    pub doubao_custom_voices: Vec<TtsVoiceOption>,
 }
 
 impl Default for DesktopSettings {
@@ -263,7 +284,20 @@ impl Default for DesktopSettings {
             lan_port: 17777,
             ui_zoom: 100,
             window_state: None,
+            tts_provider: "system".to_string(),
+            doubao_api_key: String::new(),
+            doubao_default_voice: DEFAULT_DOUBAO_VOICE.to_string(),
+            doubao_custom_voices: Vec::new(),
         }
+    }
+}
+
+impl DesktopSettings {
+    /// 生成面向局域网副屏的脱敏副本，避免暴露本机 API Key。
+    pub fn redacted_for_lan(&self) -> Self {
+        let mut copy = self.clone();
+        copy.doubao_api_key.clear();
+        copy
     }
 }
 
@@ -285,6 +319,10 @@ pub struct DesktopSettingsPatch {
     pub ui_zoom: Option<u16>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub window_state: Option<Option<SavedWindowState>>,
+    pub tts_provider: Option<String>,
+    pub doubao_api_key: Option<String>,
+    pub doubao_default_voice: Option<String>,
+    pub doubao_custom_voices: Option<Vec<TtsVoiceOption>>,
 }
 
 /// 大盘条载荷（与 `docs/market-strip-design.md` §5 完全同构）。
@@ -421,6 +459,12 @@ pub struct ControlReq {
     pub rate: Option<f64>,
     #[serde(default)]
     pub volume: Option<u8>,
+    #[serde(default)]
+    pub voice: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 /// 通用动作执行结果。
@@ -451,6 +495,7 @@ pub struct ManageUserAdd {
     pub hidden: Option<bool>,
     pub sound: Option<String>,
     pub tts: Option<bool>,
+    pub tts_voice: Option<String>,
     pub check_appends: Option<bool>,
     pub priority: Option<WatchPriority>,
 }
@@ -471,6 +516,8 @@ pub struct ManageUserPatch {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub sound: Option<Option<String>>,
     pub tts: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub tts_voice: Option<Option<String>>,
     pub check_appends: Option<bool>,
     pub priority: Option<WatchPriority>,
 }
@@ -589,6 +636,8 @@ pub struct RawUserEntry {
     pub sound: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tts: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tts_voice: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_appends: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

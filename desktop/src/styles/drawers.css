@@ -438,6 +438,53 @@
   color: var(--ink);
 }
 
+.input-text.tts-key-input {
+  width: 240px;
+  font-family: var(--mono);
+}
+
+.input-text.tts-voice-id-input {
+  width: 220px;
+  font-family: var(--mono);
+}
+
+.input-text.tts-voice-label-input {
+  width: 100px;
+}
+
+.tts-voice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tts-voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.tts-voice-chip button {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tts-voice-chip button:hover {
+  color: var(--ink);
+}
+
 .desk-toggles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

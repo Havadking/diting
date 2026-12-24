@@ -46,7 +46,7 @@ use crate::engine::summary::{
     AiService, AiSettingsResp, GenerateSummaryReq, GenerateSummaryResp, GetSummaryResp,
     SaveAiSettingsReq, TestAiReq, TestAiResp,
 };
-use crate::engine::tts::TtsManager;
+use crate::engine::tts::{TtsEngineConfig, TtsManager};
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AppConfig, AppInfoResp, ConfigEventPayload, DesktopSettings, DesktopSettingsPatch,
@@ -197,21 +197,21 @@ impl EngineShared {
         (backfill, first_ever, seen)
     }
 
-    fn user_notify_flags(&self, name: &str) -> (bool, bool) {
+    fn user_notify_flags(&self, name: &str) -> (bool, bool, Option<String>) {
         let raw = self.raw_config.read().expect("raw_config 锁中毒");
         let users = list_users(&raw);
         if let Some(u) = users.iter().find(|u| u.name == name) {
             let muted = u.mute || u.hidden;
             let tts = u.tts && !muted;
-            (muted, tts)
+            (muted, tts, u.tts_voice.clone())
         } else {
-            (false, false)
+            (false, false, None)
         }
     }
 
     /// 执行 `_emit`、入内存、写库、预取配图、广播事件、发送通知与 TTS。
     pub(crate) fn commit_emit(&self, skey: &str, name: &str, raw_items: &[RawItem]) {
-        let (muted, tts_enabled) = self.user_notify_flags(name);
+        let (muted, tts_enabled, tts_voice) = self.user_notify_flags(name);
         let notify_enabled = self
             .desktop
             .read()
@@ -258,7 +258,8 @@ impl EngineShared {
                 }
                 self.broadcast(EngineEvent::New(inserted.clone()));
                 if should_speak {
-                    self.tts.speak_entries(name, &inserted);
+                    self.tts
+                        .speak_entries(name, &inserted, tts_voice.as_deref());
                 }
                 for t in toasts {
                     self.broadcast(EngineEvent::Toast {
@@ -274,7 +275,7 @@ impl EngineShared {
 
     /// 离线 `--mock` 定时注入单条新动态。
     pub(crate) fn ingest_mock_entry(&self, name: &str, entry: MessageEntry) {
-        let (muted, tts_enabled) = self.user_notify_flags(name);
+        let (muted, tts_enabled, tts_voice) = self.user_notify_flags(name);
         let notify_enabled = self
             .desktop
             .read()
@@ -294,7 +295,8 @@ impl EngineShared {
             return;
         }
         if tts_enabled {
-            self.tts.speak_entries(name, &inserted);
+            self.tts
+                .speak_entries(name, &inserted, tts_voice.as_deref());
         }
         if notify_enabled {
             self.broadcast(EngineEvent::Toast {
@@ -402,6 +404,10 @@ impl MonitorEngine {
         let http = HttpClient::new(app_cfg.proxy.as_deref())?;
         let tts = TtsManager::new();
         tts.set_defaults(app_cfg.tts_rate, app_cfg.tts_volume);
+        tts.set_engine_config(TtsEngineConfig::from_desktop(
+            &desktop,
+            app_cfg.proxy.as_deref(),
+        ));
 
         let bg_cancel = CancellationToken::new();
         let (tx, _) = broadcast::channel::<EngineEvent>(EVENT_CHANNEL_CAP);
@@ -745,6 +751,7 @@ impl MonitorEngine {
         self.shared
             .tts
             .set_defaults(resp.config.tts_rate, resp.config.tts_volume);
+        self.shared.tts.set_proxy(resp.config.proxy.as_deref());
 
         self.shared.broadcast(EngineEvent::Config(resp.clone().into()));
         Ok(resp)
@@ -768,6 +775,13 @@ impl MonitorEngine {
         if !self.shared.mock_mode {
             save_desktop_settings(&self.shared.paths.desktop_settings_path(), &next)?;
         }
+        let proxy = {
+            let raw = self.shared.raw_config.read().expect("raw_config 锁中毒");
+            app_config(&raw).proxy
+        };
+        self.shared
+            .tts
+            .set_engine_config(TtsEngineConfig::from_desktop(&next, proxy.as_deref()));
         self.shared
             .broadcast(EngineEvent::DesktopChanged(next.clone()));
         Ok(next)
@@ -800,9 +814,27 @@ impl MonitorEngine {
         self.shared.set_status("已发送测试通知");
     }
 
-    /// 试听 Windows 原生语音播报。
-    pub fn test_tts(&self, text: Option<String>, rate: Option<f64>, volume: Option<u8>) -> bool {
-        self.shared.tts.test_speak(text.as_deref(), rate, volume)
+    /// 试听语音播报（支持豆包 3.0 草稿参数即时试听与错误透传）。
+    pub async fn test_tts(
+        &self,
+        text: Option<String>,
+        rate: Option<f64>,
+        volume: Option<u8>,
+        voice: Option<String>,
+        provider: Option<String>,
+        api_key: Option<String>,
+    ) -> Result<(), String> {
+        self.shared
+            .tts
+            .test_speak(
+                text.as_deref(),
+                rate,
+                volume,
+                voice.as_deref(),
+                provider.as_deref(),
+                api_key.as_deref(),
+            )
+            .await
     }
 
     /// 立即停止语音播报。
