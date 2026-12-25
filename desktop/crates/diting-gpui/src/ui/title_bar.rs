@@ -24,6 +24,8 @@ pub enum TopBarAction {
     ToggleMarket,
     ToggleSound,
     ToggleDense,
+    ToggleDefaultExpanded,
+    ClearFeed,
     CycleTheme,
     ZoomOut,
     ZoomReset,
@@ -43,6 +45,7 @@ pub struct TopBarProps<'a> {
     pub show_market: bool,
     pub sound_enabled: bool,
     pub dense: bool,
+    pub default_expanded: bool,
     pub theme_mode: ThemeMode,
     pub ui_zoom: u16,
     pub always_on_top: bool,
@@ -70,6 +73,8 @@ pub fn render_title_bar(
     let on_market = on_action.clone();
     let on_sound = on_action.clone();
     let on_dense = on_action.clone();
+    let on_exp = on_action.clone();
+    let on_clr_feed = on_action.clone();
     let on_theme = on_action.clone();
     let on_zo = on_action.clone();
     let on_zr = on_action.clone();
@@ -432,6 +437,18 @@ pub fn render_title_bar(
                     "紧凑".to_string(),
                     props.dense,
                     Box::new(move |w, cx| on_dense(TopBarAction::ToggleDense, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-def-exp",
+                    "展开".to_string(),
+                    props.default_expanded,
+                    Box::new(move |w, cx| on_exp(TopBarAction::ToggleDefaultExpanded, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-clear-feed",
+                    "清空".to_string(),
+                    false,
+                    Box::new(move |w, cx| on_clr_feed(TopBarAction::ClearFeed, w, cx)),
                 ))
                 .child(make_tool_btn(
                     "btn-theme",

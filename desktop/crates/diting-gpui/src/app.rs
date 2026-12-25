@@ -10,7 +10,7 @@ use diting_core::crawler::images::image_cache_path;
 use diting_core::db::my_replies::{MyReplyEntry, MyReplyTarget, MySyncMeta, MySyncState};
 use diting_core::db::summaries::SummaryRecord;
 use diting_core::engine::my_sync::{MyRepliesQueryReq, MySyncReq};
-use diting_core::engine::sound::{play_sound_async, resolve_batch_sound};
+use diting_core::engine::sound::{play_sound_async, resolve_batch_sound, SOUNDS};
 use diting_core::engine::summary::{
     AiProfileInput, AiSettingsResp, GenerateSummaryReq, SaveAiSettingsReq, TestAiReq,
     THINKING_MODES,
@@ -19,7 +19,7 @@ use diting_core::engine::{EngineEvent, MonitorEngine};
 use diting_core::models::{
     AppConfig, AppConfigPatch, DesktopSettings, DesktopSettingsPatch, FocusItemPayload,
     GroupConfig, ManageConfigReq, ManageUserAdd, ManageUserPatch, MarketPayload, MessageEntry,
-    SearchReq, StatusPayload, UserConfig, UserSource,
+    SearchReq, StatusPayload, TtsVoiceOption, UserConfig, UserSource, WatchPriority, PALETTE,
 };
 use diting_core::paths::DataPaths;
 use diting_core::ui_prefs::{
@@ -43,7 +43,8 @@ use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
 use crate::ui::market_strip::render_market_strip;
 use crate::ui::mine_view::{render_mine_view, MineAction, MineViewProps};
 use crate::ui::settings_modal::{
-    render_settings_modal, SettingsAction, SettingsProps, SettingsTab,
+    merged_doubao_voices, render_settings_modal, SettingsAction, SettingsProps, SettingsTab,
+    PRESET_DOUBAO_VOICES,
 };
 use crate::ui::sidebar::{render_sidebar, SidebarAction, SidebarProps, UNGROUPED_KEY};
 use crate::ui::summary_view::{render_summary_view, SummaryAction, SummaryViewProps};
@@ -125,16 +126,21 @@ pub struct DitingApp {
     mine_meta: Option<MySyncMeta>,
     mine_sync: MySyncState,
 
-    // 二期：AI / TTS 高级设置表单状态
+    // 二期：AI / TTS / 分组 / 代理 高级设置表单状态
+    new_group_input: Entity<InputState>,
+    proxy_input: Entity<InputState>,
     ai_settings: Option<AiSettingsResp>,
     ai_name_input: Entity<InputState>,
     ai_url_input: Entity<InputState>,
     ai_model_input: Entity<InputState>,
     ai_key_input: Entity<InputState>,
+    ai_prompt_input: Entity<InputState>,
     ai_thinking: String,
     ai_busy: bool,
     tts_key_input: Entity<InputState>,
     tts_voice_input: Entity<InputState>,
+    new_voice_label_input: Entity<InputState>,
+    new_voice_id_input: Entity<InputState>,
 
     // 历史日期直跳模式
     date_filter: Option<DateFilter>,
@@ -178,6 +184,16 @@ impl DitingApp {
             cx.new(|cx| InputState::new(window, cx).placeholder("输入我的股吧 UID"));
         let mine_search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("搜索我的评论…"));
+        let new_group_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("输入新分组名称"));
+        let proxy_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx)
+                .placeholder("留空直连，如 http://127.0.0.1:7890");
+            if let Some(p) = &snap.config.proxy {
+                s.set_value(p.clone(), window, cx);
+            }
+            s
+        });
         let ai_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("配置名称（如 DeepSeek）"));
         let ai_url_input = cx.new(|cx| {
@@ -188,6 +204,15 @@ impl DitingApp {
             cx.new(|cx| InputState::new(window, cx).placeholder("模型名（如 deepseek-chat）"));
         let ai_key_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("API Key（留空则沿用已存密钥）"));
+        let ai_prompt_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("留空使用默认结构化提示词");
+            if let Ok(ai) = engine.get_ai_settings() {
+                if !ai.prompt.is_empty() {
+                    s.set_value(ai.prompt, window, cx);
+                }
+            }
+            s
+        });
         let tts_key_input = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder("豆包 3.0 API Key");
             if !snap.desktop.doubao_api_key.is_empty() {
@@ -202,6 +227,10 @@ impl DitingApp {
             }
             s
         });
+        let new_voice_label_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("音色名称（如 温柔女声）"));
+        let new_voice_id_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("豆包音色 ID（如 zh_female_...）"));
 
         let kind_off: HashSet<String> = prefs.filter.kind_off.iter().cloned().collect();
         let group_fold: HashSet<String> = prefs.group_fold.iter().cloned().collect();
@@ -299,15 +328,20 @@ impl DitingApp {
             mine_selected_target: None,
             mine_meta: None,
             mine_sync: MySyncState::default(),
+            new_group_input,
+            proxy_input,
             ai_settings: initial_ai_settings,
             ai_name_input,
             ai_url_input,
             ai_model_input,
             ai_key_input,
+            ai_prompt_input,
             ai_thinking: String::new(),
             ai_busy: false,
             tts_key_input,
             tts_voice_input,
+            new_voice_label_input,
+            new_voice_id_input,
             date_filter: None,
             date_items: None,
             date_picker_open: false,
@@ -1021,6 +1055,16 @@ impl DitingApp {
                 self.persist_prefs();
                 cx.notify();
             }
+            TopBarAction::ToggleDefaultExpanded => {
+                self.prefs.default_expanded = !self.prefs.default_expanded;
+                self.persist_prefs();
+                self.rebuild_rows();
+                cx.notify();
+            }
+            TopBarAction::ClearFeed => {
+                self.engine.clear();
+                self.show_banner("已清空当前显示列表（历史记录仍保存在数据库）", cx);
+            }
             TopBarAction::CycleTheme => {
                 self.prefs.theme = self.prefs.theme.next();
                 apply_kit_theme(self.prefs.theme, window, cx);
@@ -1236,6 +1280,148 @@ impl DitingApp {
                 }
                 cx.notify();
             }
+            SettingsAction::CycleUserColor(source, uid) => {
+                let cur_own = self
+                    .users
+                    .iter()
+                    .find(|u| u.source == source && u.uid == uid)
+                    .and_then(|u| u.own_color.clone());
+                let next_color: Option<String> = match cur_own {
+                    None => Some(PALETTE[0].1.to_string()),
+                    Some(hex) => {
+                        if let Some(pos) = PALETTE
+                            .iter()
+                            .position(|(_, c)| c.eq_ignore_ascii_case(&hex))
+                        {
+                            if pos + 1 < PALETTE.len() {
+                                Some(PALETTE[pos + 1].1.to_string())
+                            } else {
+                                None
+                            }
+                        } else {
+                            Some(PALETTE[0].1.to_string())
+                        }
+                    }
+                };
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        color: Some(next_color),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::CycleUserGroup(source, uid) => {
+                let cur_group = self
+                    .users
+                    .iter()
+                    .find(|u| u.source == source && u.uid == uid)
+                    .and_then(|u| u.group.clone());
+                let next_group: Option<String> = if self.groups.is_empty() {
+                    None
+                } else {
+                    match cur_group.as_deref() {
+                        None | Some("") => Some(self.groups[0].name.clone()),
+                        Some(gname) => {
+                            if let Some(pos) = self.groups.iter().position(|g| g.name == gname) {
+                                if pos + 1 < self.groups.len() {
+                                    Some(self.groups[pos + 1].name.clone())
+                                } else {
+                                    None
+                                }
+                            } else {
+                                Some(self.groups[0].name.clone())
+                            }
+                        }
+                    }
+                };
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        group: Some(next_group),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::CycleUserSound(source, uid) => {
+                let cur = self
+                    .users
+                    .iter()
+                    .find(|u| u.source == source && u.uid == uid)
+                    .and_then(|u| u.sound.clone());
+                let next: Option<String> = match cur.as_deref() {
+                    None => Some(SOUNDS[0].id.to_string()),
+                    Some(sid) => {
+                        if let Some(pos) = SOUNDS.iter().position(|s| s.id == sid) {
+                            if pos + 1 < SOUNDS.len() {
+                                Some(SOUNDS[pos + 1].id.to_string())
+                            } else {
+                                None
+                            }
+                        } else {
+                            Some(SOUNDS[0].id.to_string())
+                        }
+                    }
+                };
+                if let Some(ref sid) = next {
+                    play_sound_async(sid, self.desktop.sound_volume);
+                }
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        sound: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::ToggleUserTts(source, uid, val) => {
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        tts: Some(val),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::CycleUserTtsVoice(source, uid) => {
+                let all_voices = merged_doubao_voices(&self.desktop.doubao_custom_voices);
+                let cur = self
+                    .users
+                    .iter()
+                    .find(|u| u.source == source && u.uid == uid)
+                    .and_then(|u| u.tts_voice.clone());
+                let next: Option<String> = match cur.as_deref() {
+                    None => all_voices.first().map(|v| v.id.clone()),
+                    Some(vid) => {
+                        if let Some(pos) = all_voices.iter().position(|v| v.id == vid) {
+                            if pos + 1 < all_voices.len() {
+                                Some(all_voices[pos + 1].id.clone())
+                            } else {
+                                None
+                            }
+                        } else {
+                            all_voices.first().map(|v| v.id.clone())
+                        }
+                    }
+                };
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        tts_voice: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
             SettingsAction::ToggleUserMute(source, uid, val) => {
                 self.patch_user(
                     ManageUserPatch {
@@ -1292,6 +1478,89 @@ impl DitingApp {
                 }
                 cx.notify();
             }
+            SettingsAction::AddGroup => {
+                let name = self.new_group_input.read(cx).value().trim().to_string();
+                if name.is_empty() {
+                    self.settings_hint = Some("分组名不能为空".to_string());
+                    cx.notify();
+                    return;
+                }
+                if self.groups.iter().any(|g| g.name == name) {
+                    self.settings_hint = Some("该分组已存在".to_string());
+                    cx.notify();
+                    return;
+                }
+                let mut next = self.groups.clone();
+                let color = PALETTE[next.len() % PALETTE.len()].1.to_string();
+                next.push(GroupConfig {
+                    name: name.clone(),
+                    color: Some(color),
+                });
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    groups: Some(next),
+                    ..Default::default()
+                });
+                self.new_group_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                self.settings_hint = Some(format!("已新建分组：{name}"));
+                cx.notify();
+            }
+            SettingsAction::DeleteGroup(idx) => {
+                if idx < self.groups.len() {
+                    let mut next = self.groups.clone();
+                    let removed = next.remove(idx);
+                    let _ = self.engine.manage_config(ManageConfigReq {
+                        action: "update_all".to_string(),
+                        groups: Some(next),
+                        ..Default::default()
+                    });
+                    self.settings_hint = Some(format!("已删除分组：{}", removed.name));
+                }
+                cx.notify();
+            }
+            SettingsAction::MoveGroup(idx, delta) => {
+                let target = idx as i32 + delta;
+                if target >= 0 && (target as usize) < self.groups.len() {
+                    let mut next = self.groups.clone();
+                    next.swap(idx, target as usize);
+                    let _ = self.engine.manage_config(ManageConfigReq {
+                        action: "update_all".to_string(),
+                        groups: Some(next),
+                        ..Default::default()
+                    });
+                }
+                cx.notify();
+            }
+            SettingsAction::CycleGroupColor(idx) => {
+                if idx < self.groups.len() {
+                    let mut next = self.groups.clone();
+                    let next_col = match next[idx].color.as_deref() {
+                        None => Some(PALETTE[0].1.to_string()),
+                        Some(hex) => {
+                            if let Some(pos) = PALETTE
+                                .iter()
+                                .position(|(_, c)| c.eq_ignore_ascii_case(hex))
+                            {
+                                if pos + 1 < PALETTE.len() {
+                                    Some(PALETTE[pos + 1].1.to_string())
+                                } else {
+                                    None
+                                }
+                            } else {
+                                Some(PALETTE[0].1.to_string())
+                            }
+                        }
+                    };
+                    next[idx].color = next_col;
+                    let _ = self.engine.manage_config(ManageConfigReq {
+                        action: "update_all".to_string(),
+                        groups: Some(next),
+                        ..Default::default()
+                    });
+                }
+                cx.notify();
+            }
             SettingsAction::AdjustPollInterval(delta) => {
                 let next = (self.config.poll_interval_seconds as i64 + delta).clamp(15, 600) as u64;
                 let _ = self.engine.manage_config(ManageConfigReq {
@@ -1302,6 +1571,58 @@ impl DitingApp {
                     }),
                     ..Default::default()
                 });
+                cx.notify();
+            }
+            SettingsAction::AdjustThsInterval(delta) => {
+                let next =
+                    (self.config.ths_poll_interval_seconds as i64 + delta).clamp(30, 1800) as u64;
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        ths_poll_interval_seconds: Some(next),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::AdjustAppendInterval(delta) => {
+                let next = (self.config.append_check_interval_seconds as i64 + delta)
+                    .clamp(60, 3600) as u64;
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        append_check_interval_seconds: Some(next),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::AdjustAppendWindow(delta) => {
+                let next = (self.config.append_window_hours as i64 + delta).clamp(6, 168) as u64;
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        append_window_hours: Some(next),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::SaveProxy => {
+                let raw = self.proxy_input.read(cx).value().trim().to_string();
+                let proxy_val = if raw.is_empty() { None } else { Some(raw) };
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        proxy: Some(proxy_val),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                self.settings_hint = Some("已保存 HTTP 代理配置".to_string());
                 cx.notify();
             }
             SettingsAction::ToggleMonitorPosts => {
@@ -1334,11 +1655,37 @@ impl DitingApp {
                 cx.notify();
             }
             SettingsAction::ToggleSound => self.toggle_sound(cx),
+            SettingsAction::AdjustSoundVolume(delta) => {
+                let next = (self.desktop.sound_volume as i16 + delta).clamp(0, 100) as u8;
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    sound_volume: Some(next),
+                    ..Default::default()
+                });
+                play_sound_async(&self.desktop.default_sound, next);
+                cx.notify();
+            }
             SettingsAction::SelectDefaultSound(sid) => {
                 let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
                     default_sound: Some(sid),
                     ..Default::default()
                 });
+                cx.notify();
+            }
+            SettingsAction::CyclePrioritySound(prio) => {
+                let mut ps = self.desktop.priority_sounds.clone();
+                let cur = match prio {
+                    WatchPriority::High => &mut ps.high,
+                    WatchPriority::Normal => &mut ps.normal,
+                    WatchPriority::Low => &mut ps.low,
+                };
+                let pos = SOUNDS.iter().position(|s| s.id == cur.as_str()).unwrap_or(0);
+                let next_id = SOUNDS[(pos + 1) % SOUNDS.len()].id.to_string();
+                *cur = next_id.clone();
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    priority_sounds: Some(ps),
+                    ..Default::default()
+                });
+                play_sound_async(&next_id, self.desktop.sound_volume);
                 cx.notify();
             }
             SettingsAction::PreviewSound(sid) => {
@@ -1352,15 +1699,31 @@ impl DitingApp {
                 });
                 cx.notify();
             }
+            SettingsAction::ToggleStartMinimized => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    start_minimized: Some(!self.desktop.start_minimized),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
             SettingsAction::ToggleAutostart => self.toggle_autostart(cx),
             SettingsAction::TestToast => {
                 self.engine.test_toast();
                 self.settings_hint = Some("已发送测试系统通知".to_string());
                 cx.notify();
             }
-            SettingsAction::TestTts => {
+            SettingsAction::TestTts(voice_override) => {
                 let engine = self.engine.clone();
-                self.settings_hint = Some("正在测试语音播报…".to_string());
+                let voice_arg = voice_override.or_else(|| {
+                    let v = self.tts_voice_input.read(cx).value().trim().to_string();
+                    if v.is_empty() { None } else { Some(v) }
+                });
+                let key_arg = {
+                    let k = self.tts_key_input.read(cx).value().trim().to_string();
+                    if k.is_empty() { None } else { Some(k) }
+                };
+                let provider_arg = Some(self.desktop.tts_provider.clone());
+                self.settings_hint = Some("正在试听语音播报…".to_string());
                 cx.notify();
                 cx.spawn(async move |this, cx| {
                     let res = cx
@@ -1370,9 +1733,9 @@ impl DitingApp {
                                 Some("谛听桌面端语音播报测试正常".to_string()),
                                 None,
                                 None,
-                                None,
-                                None,
-                                None,
+                                voice_arg,
+                                provider_arg,
+                                key_arg,
                             ))
                         })
                         .await;
@@ -1626,6 +1989,139 @@ impl DitingApp {
                     }),
                     ..Default::default()
                 });
+                cx.notify();
+            }
+            SettingsAction::SaveAiPrompt => {
+                if let Some(ai) = &self.ai_settings {
+                    let prompt = self.ai_prompt_input.read(cx).value().trim().to_string();
+                    let profiles: Vec<AiProfileInput> = ai
+                        .profiles
+                        .iter()
+                        .map(|p| AiProfileInput {
+                            id: Some(p.id.clone()),
+                            name: p.name.clone(),
+                            base_url: p.base_url.clone(),
+                            model: p.model.clone(),
+                            thinking: p.thinking.clone(),
+                            api_key: None,
+                        })
+                        .collect();
+                    let req = SaveAiSettingsReq {
+                        active: ai.active.clone(),
+                        prompt,
+                        profiles,
+                    };
+                    match self.engine.save_ai_settings(req) {
+                        Ok(resp) => {
+                            self.ai_settings = Some(resp);
+                            self.settings_hint = Some("已保存自定义日报提示词".to_string());
+                        }
+                        Err(e) => self.settings_hint = Some(format!("保存提示词失败：{e}")),
+                    }
+                }
+                cx.notify();
+            }
+            SettingsAction::ResetAiPrompt => {
+                self.ai_prompt_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                if let Some(ai) = &self.ai_settings {
+                    let profiles: Vec<AiProfileInput> = ai
+                        .profiles
+                        .iter()
+                        .map(|p| AiProfileInput {
+                            id: Some(p.id.clone()),
+                            name: p.name.clone(),
+                            base_url: p.base_url.clone(),
+                            model: p.model.clone(),
+                            thinking: p.thinking.clone(),
+                            api_key: None,
+                        })
+                        .collect();
+                    let req = SaveAiSettingsReq {
+                        active: ai.active.clone(),
+                        prompt: String::new(),
+                        profiles,
+                    };
+                    if let Ok(resp) = self.engine.save_ai_settings(req) {
+                        self.ai_settings = Some(resp);
+                    }
+                }
+                self.settings_hint = Some("已恢复默认日报提示词".to_string());
+                cx.notify();
+            }
+            SettingsAction::SelectDefaultDoubaoVoice(vid) => {
+                self.tts_voice_input
+                    .update(cx, |s, cx| s.set_value(vid.clone(), window, cx));
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    doubao_default_voice: Some(vid),
+                    ..Default::default()
+                });
+                self.settings_hint = Some("已更新默认豆包音色".to_string());
+                cx.notify();
+            }
+            SettingsAction::AddCustomDoubaoVoice => {
+                let id = self.new_voice_id_input.read(cx).value().trim().to_string();
+                let label_raw = self
+                    .new_voice_label_input
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .to_string();
+                if id.is_empty() {
+                    self.settings_hint = Some("豆包音色 ID 不能为空".to_string());
+                    cx.notify();
+                    return;
+                }
+                let all_voices = merged_doubao_voices(&self.desktop.doubao_custom_voices);
+                if all_voices.iter().any(|v| v.id == id) {
+                    self.settings_hint = Some("该音色 ID 已在音色库中".to_string());
+                    cx.notify();
+                    return;
+                }
+                let label = if label_raw.is_empty() {
+                    id.clone()
+                } else {
+                    label_raw
+                };
+                let mut next_custom = self.desktop.doubao_custom_voices.clone();
+                next_custom.push(TtsVoiceOption {
+                    id: id.clone(),
+                    label: label.clone(),
+                });
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    doubao_custom_voices: Some(next_custom),
+                    ..Default::default()
+                });
+                self.new_voice_label_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                self.new_voice_id_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                self.settings_hint = Some(format!("已添加自定义音色：{label}"));
+                cx.notify();
+            }
+            SettingsAction::RemoveCustomDoubaoVoice(id) => {
+                let next_custom: Vec<TtsVoiceOption> = self
+                    .desktop
+                    .doubao_custom_voices
+                    .iter()
+                    .filter(|v| v.id != id)
+                    .cloned()
+                    .collect();
+                let next_default = if self.desktop.doubao_default_voice == id {
+                    Some(PRESET_DOUBAO_VOICES[0].0.to_string())
+                } else {
+                    None
+                };
+                if let Some(ref nd) = next_default {
+                    self.tts_voice_input
+                        .update(cx, |s, cx| s.set_value(nd.clone(), window, cx));
+                }
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    doubao_custom_voices: Some(next_custom),
+                    doubao_default_voice: next_default,
+                    ..Default::default()
+                });
+                self.settings_hint = Some("已删除自定义音色".to_string());
                 cx.notify();
             }
             SettingsAction::SaveTtsSettings => {
@@ -1978,6 +2474,7 @@ impl Render for DitingApp {
                 show_market: self.prefs.show_market,
                 sound_enabled: self.desktop.sound_enabled,
                 dense: self.prefs.dense,
+                default_expanded: self.prefs.default_expanded,
                 theme_mode: self.prefs.theme,
                 ui_zoom: self.prefs.ui_zoom,
                 always_on_top: self.desktop.always_on_top,
@@ -2344,21 +2841,27 @@ impl Render for DitingApp {
                 SettingsProps {
                     tab: self.settings_tab,
                     users: &self.users,
+                    groups: &self.groups,
                     config: &self.config,
                     desktop: &self.desktop,
                     add_uid_input: &self.add_uid_input,
                     add_name_input: &self.add_name_input,
                     add_source: self.add_source,
                     probe_busy: self.probe_busy,
+                    new_group_input: &self.new_group_input,
+                    proxy_input: &self.proxy_input,
                     ai_settings: self.ai_settings.as_ref(),
                     ai_name_input: &self.ai_name_input,
                     ai_url_input: &self.ai_url_input,
                     ai_model_input: &self.ai_model_input,
                     ai_key_input: &self.ai_key_input,
+                    ai_prompt_input: &self.ai_prompt_input,
                     ai_thinking: &self.ai_thinking,
                     ai_busy: self.ai_busy,
                     tts_key_input: &self.tts_key_input,
                     tts_voice_input: &self.tts_voice_input,
+                    new_voice_label_input: &self.new_voice_label_input,
+                    new_voice_id_input: &self.new_voice_id_input,
                     status_hint: self.settings_hint.as_deref(),
                     palette: &palette,
                 },

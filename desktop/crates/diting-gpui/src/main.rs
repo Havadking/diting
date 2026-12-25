@@ -134,11 +134,15 @@ fn main() {
             let paths_for_win = paths.clone();
             let cmd_tx_for_win = cmd_tx.clone();
             let always_on_top = initial_desktop.always_on_top;
+            let start_minimized = initial_desktop.start_minimized;
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 // 若开启置顶则应用 Win32 HWND_TOPMOST
                 if always_on_top {
                     win_platform::set_always_on_top(true);
+                }
+                if start_minimized {
+                    win_platform::hide_to_tray();
                 }
 
                 // 拦截窗口关闭：按 close_to_tray 决定隐藏到托盘或保存窗态退出
