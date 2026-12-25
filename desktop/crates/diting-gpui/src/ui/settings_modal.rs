@@ -5,6 +5,7 @@ use diting_core::engine::summary::{AiSettingsResp, THINKING_MODES};
 use diting_core::models::{AppConfig, DesktopSettings, UserConfig, UserSource, WatchPriority};
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -275,7 +276,7 @@ pub fn render_settings_modal(
                     div()
                         .id("settings-body-scroll")
                         .flex_1()
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .p_4()
                         .child(body),
                 ),

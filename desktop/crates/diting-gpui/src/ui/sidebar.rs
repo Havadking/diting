@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use diting_core::models::{GroupConfig, UserConfig};
 use diting_core::ui_prefs::FeedFilter;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -388,7 +389,7 @@ pub fn render_sidebar(
             div()
                 .id("sidebar-scroll")
                 .flex_1()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .child(list_col),
         )
         .child(footer)

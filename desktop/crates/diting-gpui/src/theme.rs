@@ -171,6 +171,7 @@ pub fn apply_kit_theme(mode: DitingThemeMode, window: &mut Window, cx: &mut App)
     let theme = Theme::global_mut(cx);
     theme.link = palette.stock_red;
     theme.link_hover = palette.stock_red.opacity(0.78);
+    theme.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
 
     // 同步安装 TextView 默认样式，确保所有 Markdown 股票链接与搜索关键词醒目高亮
     let tv_style = gpui_kit::base::TextViewStyle::default()

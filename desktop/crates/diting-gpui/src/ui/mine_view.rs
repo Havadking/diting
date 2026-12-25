@@ -3,6 +3,7 @@
 use diting_core::db::my_replies::{MyReplyEntry, MyReplyTarget, MySyncMeta, MySyncState};
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -368,7 +369,7 @@ pub fn render_mine_view(
                 .id("mine-scroll")
                 .flex_1()
                 .w_full()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .child(list_col),
         )
         .into_any_element()

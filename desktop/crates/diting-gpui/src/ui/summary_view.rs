@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use diting_core::db::summaries::SummaryRecord;
 use diting_core::models::UserConfig;
 use gpui_kit::component::button::*;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -237,7 +238,7 @@ pub fn render_summary_view(
             .id("summary-md-scroll")
             .flex_1()
             .w_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_5()
             .child(
                 v_flex()

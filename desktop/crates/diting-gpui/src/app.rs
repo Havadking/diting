@@ -26,6 +26,7 @@ use diting_core::ui_prefs::{
     clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView, UiPrefs, UI_ZOOM_STEP,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -2004,6 +2005,12 @@ impl Render for DitingApp {
                             .min_w_0()
                             .child(feed_area)
                             .when(!self.rows.is_empty(), |el| {
+                                el.child(
+                                    Scrollbar::vertical(&self.list_state)
+                                        .mode(ScrollbarMode::Always),
+                                )
+                            })
+                            .when(!self.rows.is_empty(), |el| {
                                 let e_bot = entity.clone();
                                 let unread = self.feed_unread;
                                 el.child(
@@ -2011,7 +2018,7 @@ impl Render for DitingApp {
                                         .id("btn-scroll-bottom")
                                         .absolute()
                                         .bottom_4()
-                                        .right_5()
+                                        .right(px(24.0))
                                         .px_3()
                                         .py_1p5()
                                         .rounded_full()
