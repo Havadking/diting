@@ -1,4 +1,8 @@
-//! 自定义无边框融合标题栏（集成品牌字、运行状态、搜索框、类型过滤与快捷操作）。
+//! 自定义无边框融合标题栏（客户区交互控件 + 空白区原生拖拽 + 右侧系统窗口控制按钮）。
+//!
+//! 关键说明：在 Windows 下，GPUI 的 `WindowControlArea::Drag` 会映射为 Win32 `HTCAPTION`，
+//! 操作系统会拦截其内部所有鼠标点击用于拖拽窗口。因此不能将交互按钮和输入框包在 `Drag` 内，
+//! 而是只把空白间隔区域标记为 `WindowControlArea::Drag`，确保所有功能按钮与输入框 100% 灵敏响应。
 
 use std::collections::HashSet;
 
@@ -67,7 +71,7 @@ pub fn render_title_bar(
 
     let status_dot = if props.status.running { p.ok } else { p.ink_3 };
 
-    let mut kind_row = h_flex().gap_1().items_center();
+    let mut kind_row = h_flex().gap_1().items_center().flex_shrink_0();
     for &(kind, short) in KIND_CHIPS {
         let active = !props.kind_off.contains(kind);
         let k_owned = kind.to_string();
@@ -80,7 +84,11 @@ pub fn render_title_bar(
                 .rounded_sm()
                 .text_xs()
                 .cursor_pointer()
-                .bg(if active { p.accent_soft } else { gpui_kit::transparent_black() })
+                .bg(if active {
+                    p.accent_soft
+                } else {
+                    gpui_kit::transparent_black()
+                })
                 .text_color(if active { p.accent } else { p.ink_3 })
                 .hover(|s| s.bg(p.hover))
                 .on_click(move |_, w, cx| on_k(TopBarAction::ToggleKind(k_owned.clone()), w, cx))
@@ -110,199 +118,255 @@ pub fn render_title_bar(
             .child(label)
     };
 
-    TitleBar::new()
+    // 右侧 Windows 原生窗口控制按钮（最小化 / 最大化 / 关闭）
+    let win_controls = h_flex()
+        .h_full()
+        .items_center()
+        .flex_shrink_0()
+        .child(
+            div()
+                .id("win-ctrl-min")
+                .w(px(36.0))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(p.ink_2)
+                .hover(|s| s.bg(p.hover).text_color(p.ink))
+                .window_control_area(WindowControlArea::Min)
+                .child("─"),
+        )
+        .child(
+            div()
+                .id("win-ctrl-max")
+                .w(px(36.0))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(p.ink_2)
+                .hover(|s| s.bg(p.hover).text_color(p.ink))
+                .window_control_area(WindowControlArea::Max)
+                .child("□"),
+        )
+        .child(
+            div()
+                .id("win-ctrl-close")
+                .w(px(36.0))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(p.ink_2)
+                .hover(|s| s.bg(p.danger).text_color(rgb(0xffffff)))
+                .window_control_area(WindowControlArea::Close)
+                .child("×"),
+        );
+
+    h_flex()
+        .w_full()
+        .h(px(38.0))
+        .flex_shrink_0()
+        .pl_3()
+        .items_center()
+        .gap_2()
         .bg(p.chrome)
         .border_b_1()
         .border_color(p.line)
+        // 左侧：品牌字（可拖拽） + 演示徽章 + 启停监控按钮（客户区可点击）
         .child(
             h_flex()
-                .w_full()
-                .h_full()
+                .gap_2()
                 .items_center()
-                .justify_between()
-                .gap_3()
-                .pr_2()
-                // 左侧：品牌字 + 状态灯 + 启停按钮
+                .flex_shrink_0()
+                .child(
+                    div()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .font_family("Diting Serif")
+                        .font_weight(FontWeight::BOLD)
+                        .text_base()
+                        .text_color(p.ink)
+                        .window_control_area(WindowControlArea::Drag)
+                        .child("谛听"),
+                )
+                .when(props.status.mode == "mock", |el| {
+                    el.child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(p.warn_soft)
+                            .text_xs()
+                            .text_color(p.warn)
+                            .child("演示"),
+                    )
+                })
                 .child(
                     h_flex()
-                        .gap_2p5()
-                        .items_center()
-                        .flex_shrink_0()
+                        .id("topbar-toggle-run")
+                        .gap_1p5()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(p.card)
+                        .border_1()
+                        .border_color(p.line)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(p.hover))
+                        .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
+                        .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(status_dot))
                         .child(
                             div()
-                                .font_family("Diting Serif")
-                                .font_weight(FontWeight::BOLD)
-                                .text_base()
-                                .text_color(p.ink)
-                                .child("谛听"),
-                        )
-                        .when(props.status.mode == "mock", |el| {
-                            el.child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(p.warn_soft)
-                                    .text_xs()
-                                    .text_color(p.warn)
-                                    .child("演示"),
-                            )
-                        })
-                        .child(
-                            h_flex()
-                                .id("topbar-toggle-run")
-                                .gap_1p5()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(p.card)
-                                .border_1()
-                                .border_color(p.line)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(p.hover))
-                                .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
-                                .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(status_dot))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.ink_2)
-                                        .child(if props.status.running { "监控中" } else { "已暂停" }),
-                                ),
+                                .text_xs()
+                                .text_color(p.ink_2)
+                                .child(if props.status.running { "监控中" } else { "已暂停" }),
                         ),
-                )
-                // 中间：搜索框 + 筛选 chips
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .max_w(px(440.0))
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(140.0))
-                                .child(Input::new(props.search_input).small()),
-                        )
-                        .when(props.search_active, |el| {
-                            el.child(
-                                div()
-                                    .id("topbar-clear-search")
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .text_xs()
-                                    .text_color(p.ink_3)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(p.hover).text_color(p.ink))
-                                    .on_click(move |_, w, cx| {
-                                        on_clear(TopBarAction::ClearSearch, w, cx);
-                                    })
-                                    .child("清除"),
-                            )
-                        })
-                        .when_some(props.search_info, |el, info| {
-                            el.child(
-                                div()
-                                    .font_family("JetBrains Mono")
-                                    .text_xs()
-                                    .text_color(p.ink_3)
-                                    .flex_shrink_0()
-                                    .child(info),
-                            )
-                        })
-                        .child(kind_row),
-                )
-                // 右侧：工具按钮
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .flex_shrink_0()
-                        .child(make_tool_btn(
-                            "btn-market",
-                            "大盘".to_string(),
-                            props.show_market,
-                            Box::new(move |w, cx| on_market(TopBarAction::ToggleMarket, w, cx)),
-                        ))
-                        .child(make_tool_btn(
-                            "btn-sound",
-                            if props.sound_enabled { "声音" } else { "静音" }.to_string(),
-                            props.sound_enabled,
-                            Box::new(move |w, cx| on_sound(TopBarAction::ToggleSound, w, cx)),
-                        ))
-                        .child(make_tool_btn(
-                            "btn-dense",
-                            "紧凑".to_string(),
-                            props.dense,
-                            Box::new(move |w, cx| on_dense(TopBarAction::ToggleDense, w, cx)),
-                        ))
-                        .child(make_tool_btn(
-                            "btn-theme",
-                            props.theme_mode.label().to_string(),
-                            false,
-                            Box::new(move |w, cx| on_theme(TopBarAction::CycleTheme, w, cx)),
-                        ))
-                        .child(make_tool_btn(
-                            "btn-pin",
-                            "置顶".to_string(),
-                            props.always_on_top,
-                            Box::new(move |w, cx| on_top(TopBarAction::ToggleAlwaysOnTop, w, cx)),
-                        ))
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_0p5()
-                                .px_1()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(p.line)
-                                .child(
-                                    div()
-                                        .id("btn-zoom-out")
-                                        .px_1()
-                                        .text_xs()
-                                        .text_color(p.ink_2)
-                                        .cursor_pointer()
-                                        .hover(|s| s.text_color(p.ink))
-                                        .on_click(move |_, w, cx| {
-                                            on_zo(TopBarAction::ZoomOut, w, cx);
-                                        })
-                                        .child("−"),
-                                )
-                                .child(
-                                    div()
-                                        .id("btn-zoom-reset")
-                                        .px_1()
-                                        .font_family("JetBrains Mono")
-                                        .text_xs()
-                                        .text_color(p.ink_2)
-                                        .cursor_pointer()
-                                        .on_click(move |_, w, cx| {
-                                            on_zr(TopBarAction::ZoomReset, w, cx);
-                                        })
-                                        .child(format!("{}%", props.ui_zoom)),
-                                )
-                                .child(
-                                    div()
-                                        .id("btn-zoom-in")
-                                        .px_1()
-                                        .text_xs()
-                                        .text_color(p.ink_2)
-                                        .cursor_pointer()
-                                        .hover(|s| s.text_color(p.ink))
-                                        .on_click(move |_, w, cx| {
-                                            on_zi(TopBarAction::ZoomIn, w, cx);
-                                        })
-                                        .child("+"),
-                                ),
-                        )
-                        .child(make_tool_btn(
-                            "btn-settings",
-                            "设置".to_string(),
-                            false,
-                            Box::new(move |w, cx| on_settings(TopBarAction::OpenSettings, w, cx)),
-                        )),
                 ),
         )
+        // 中间：搜索框 + 类型过滤（纯客户区，100% 响应输入与点击）
+        .child(
+            h_flex()
+                .gap_1p5()
+                .items_center()
+                .flex_shrink_0()
+                .child(
+                    div()
+                        .w(px(210.0))
+                        .child(Input::new(props.search_input).small()),
+                )
+                .when(props.search_active, |el| {
+                    el.child(
+                        div()
+                            .id("topbar-clear-search")
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .text_xs()
+                            .text_color(p.ink_3)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(p.hover).text_color(p.ink))
+                            .on_click(move |_, w, cx| {
+                                on_clear(TopBarAction::ClearSearch, w, cx);
+                            })
+                            .child("清除"),
+                    )
+                })
+                .when_some(props.search_info, |el, info| {
+                    el.child(
+                        div()
+                            .font_family("JetBrains Mono")
+                            .text_xs()
+                            .text_color(p.ink_3)
+                            .flex_shrink_0()
+                            .child(info),
+                    )
+                })
+                .child(kind_row),
+        )
+        // 中间弹性拖拽区：按住空白处可自由拖拽窗口、双击最大化
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(16.0))
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        )
+        // 右侧：工具按钮（纯客户区，100% 可点击）
+        .child(
+            h_flex()
+                .gap_1()
+                .items_center()
+                .flex_shrink_0()
+                .child(make_tool_btn(
+                    "btn-market",
+                    "大盘".to_string(),
+                    props.show_market,
+                    Box::new(move |w, cx| on_market(TopBarAction::ToggleMarket, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-sound",
+                    if props.sound_enabled { "声音" } else { "静音" }.to_string(),
+                    props.sound_enabled,
+                    Box::new(move |w, cx| on_sound(TopBarAction::ToggleSound, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-dense",
+                    "紧凑".to_string(),
+                    props.dense,
+                    Box::new(move |w, cx| on_dense(TopBarAction::ToggleDense, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-theme",
+                    props.theme_mode.label().to_string(),
+                    false,
+                    Box::new(move |w, cx| on_theme(TopBarAction::CycleTheme, w, cx)),
+                ))
+                .child(make_tool_btn(
+                    "btn-pin",
+                    "置顶".to_string(),
+                    props.always_on_top,
+                    Box::new(move |w, cx| on_top(TopBarAction::ToggleAlwaysOnTop, w, cx)),
+                ))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_0p5()
+                        .px_1()
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(p.line)
+                        .child(
+                            div()
+                                .id("btn-zoom-out")
+                                .px_1()
+                                .text_xs()
+                                .text_color(p.ink_2)
+                                .cursor_pointer()
+                                .hover(|s| s.text_color(p.ink))
+                                .on_click(move |_, w, cx| {
+                                    on_zo(TopBarAction::ZoomOut, w, cx);
+                                })
+                                .child("−"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-zoom-reset")
+                                .px_1()
+                                .font_family("JetBrains Mono")
+                                .text_xs()
+                                .text_color(p.ink_2)
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    on_zr(TopBarAction::ZoomReset, w, cx);
+                                })
+                                .child(format!("{}%", props.ui_zoom)),
+                        )
+                        .child(
+                            div()
+                                .id("btn-zoom-in")
+                                .px_1()
+                                .text_xs()
+                                .text_color(p.ink_2)
+                                .cursor_pointer()
+                                .hover(|s| s.text_color(p.ink))
+                                .on_click(move |_, w, cx| {
+                                    on_zi(TopBarAction::ZoomIn, w, cx);
+                                })
+                                .child("+"),
+                        ),
+                )
+                .child(make_tool_btn(
+                    "btn-settings",
+                    "设置".to_string(),
+                    false,
+                    Box::new(move |w, cx| on_settings(TopBarAction::OpenSettings, w, cx)),
+                )),
+        )
+        .child(win_controls)
         .into_any_element()
 }

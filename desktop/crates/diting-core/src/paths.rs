@@ -35,6 +35,24 @@ pub struct PathResolveOptions {
 }
 
 impl DataPaths {
+    /// 判断可执行文件是否位于 Cargo 构建产物目录（`.../target/debug` 或 `.../target/release`）。
+    fn is_cargo_target_dir(exe_dir: Option<&Path>) -> bool {
+        let Some(dir) = exe_dir else {
+            return false;
+        };
+        let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        if !name.eq_ignore_ascii_case("debug") && !name.eq_ignore_ascii_case("release") {
+            return false;
+        }
+        dir.parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .map(|p| p.eq_ignore_ascii_case("target"))
+            .unwrap_or(false)
+    }
+
     /// 生产与开发入口：从当前进程环境解析数据目录。
     pub fn resolve(mock: bool, cli_data_dir: Option<PathBuf>) -> AppResult<Self> {
         let exe_dir = std::env::current_exe()
@@ -42,6 +60,8 @@ impl DataPaths {
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let cwd = std::env::current_dir().ok();
         let env_data_dir = std::env::var(ENV_DATA_DIR).ok();
+        let allow_dev_repo_fallback =
+            cfg!(debug_assertions) || Self::is_cargo_target_dir(exe_dir.as_deref());
 
         Self::resolve_with(PathResolveOptions {
             mock,
@@ -49,7 +69,7 @@ impl DataPaths {
             env_data_dir,
             exe_dir,
             cwd,
-            allow_dev_repo_fallback: cfg!(debug_assertions),
+            allow_dev_repo_fallback,
         })
     }
 
