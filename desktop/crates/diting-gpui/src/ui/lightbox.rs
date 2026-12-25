@@ -91,13 +91,30 @@ pub fn render_lightbox(
     let on_zr = on_action.clone();
     let on_close = on_action.clone();
 
+    let make_lb_btn = |id: &'static str,
+                       label: &'static str,
+                       cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+        div()
+            .id(id)
+            .px_2p5()
+            .py_1()
+            .rounded_md()
+            .bg(rgba(0xffffff22))
+            .text_xs()
+            .text_color(rgb(0xffffff))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0xffffff3d)))
+            .on_click(move |_, w, cx| cb(w, cx))
+            .child(label)
+    };
+
     let mut top_bar = h_flex()
         .w_full()
         .px_4()
         .py_2()
         .items_center()
         .justify_between()
-        .bg(rgba(0x00000088))
+        .bg(rgba(0x0b0e14e0))
         .child(
             h_flex()
                 .gap_3()
@@ -113,7 +130,7 @@ pub fn render_lightbox(
                     div()
                         .font_family("JetBrains Mono")
                         .text_xs()
-                        .text_color(rgba(0xffffffb0))
+                        .text_color(rgba(0xffffffc8))
                         .child(zoom_label),
                 ),
         )
@@ -121,46 +138,36 @@ pub fn render_lightbox(
             h_flex()
                 .gap_1p5()
                 .items_center()
-                .child(
-                    Button::new("lb-zoom-out")
-                        .ghost()
-                        .small()
-                        .label("−")
-                        .on_click(move |_, w, cx| on_zo(LightboxAction::ZoomOut, w, cx)),
-                )
-                .child(
-                    Button::new("lb-zoom-reset")
-                        .ghost()
-                        .small()
-                        .label("1:1")
-                        .on_click(move |_, w, cx| on_zr(LightboxAction::ZoomReset, w, cx)),
-                )
-                .child(
-                    Button::new("lb-zoom-in")
-                        .ghost()
-                        .small()
-                        .label("+")
-                        .on_click(move |_, w, cx| on_zi(LightboxAction::ZoomIn, w, cx)),
-                )
+                .child(make_lb_btn(
+                    "lb-zoom-out",
+                    "−",
+                    Box::new(move |w, cx| on_zo(LightboxAction::ZoomOut, w, cx)),
+                ))
+                .child(make_lb_btn(
+                    "lb-zoom-reset",
+                    "1:1",
+                    Box::new(move |w, cx| on_zr(LightboxAction::ZoomReset, w, cx)),
+                ))
+                .child(make_lb_btn(
+                    "lb-zoom-in",
+                    "+",
+                    Box::new(move |w, cx| on_zi(LightboxAction::ZoomIn, w, cx)),
+                ))
                 .when_some(local_path.clone(), |row, path| {
                     let on_open = on_action.clone();
-                    row.child(
-                        Button::new("lb-open-file")
-                            .ghost()
-                            .small()
-                            .label("打开原图")
-                            .on_click(move |_, w, cx| {
-                                on_open(LightboxAction::OpenLocalFile(path.clone()), w, cx)
-                            }),
-                    )
+                    row.child(make_lb_btn(
+                        "lb-open-file",
+                        "打开原图",
+                        Box::new(move |w, cx| {
+                            on_open(LightboxAction::OpenLocalFile(path.clone()), w, cx)
+                        }),
+                    ))
                 })
-                .child(
-                    Button::new("lb-close")
-                        .ghost()
-                        .small()
-                        .label("关闭 (Esc)")
-                        .on_click(move |_, w, cx| on_close(LightboxAction::Close, w, cx)),
-                ),
+                .child(make_lb_btn(
+                    "lb-close",
+                    "关闭 (Esc)",
+                    Box::new(move |w, cx| on_close(LightboxAction::Close, w, cx)),
+                )),
         );
 
     let img_body = if let Some(path) = local_path {

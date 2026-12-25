@@ -1406,13 +1406,13 @@ impl Render for DitingApp {
                     ),
             );
 
-        // 底部轻提示横幅
+        // 底部轻提示横幅（避开右下角「↓ 最新」悬浮按钮）
         if let Some(msg) = &self.toast_banner {
             root = root.child(
                 div()
                     .absolute()
-                    .bottom_4()
-                    .right_4()
+                    .bottom(px(56.0))
+                    .right_5()
                     .px_3()
                     .py_1p5()
                     .rounded_md()
