@@ -105,7 +105,8 @@ pub fn load_ui_prefs(path: &Path) -> UiPrefs {
         Ok(s) => s,
         Err(_) => return UiPrefs::default(),
     };
-    let mut prefs = serde_json::from_str::<UiPrefs>(&raw).unwrap_or_default();
+    let clean = raw.trim_start_matches('\u{feff}');
+    let mut prefs = serde_json::from_str::<UiPrefs>(clean).unwrap_or_default();
     prefs.ui_zoom = clamp_ui_zoom(prefs.ui_zoom);
     prefs
 }

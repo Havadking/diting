@@ -4,10 +4,6 @@ members = [
     "crates/diting-core",
     "crates/diting-gpui",
 ]
-# 旧 Tauri 壳在一期保留作对照，不纳入本 workspace 以避免依赖树交叉污染；二期验收通过后删除
-exclude = [
-    "src-tauri",
-]
 
 [workspace.package]
 edition = "2021"

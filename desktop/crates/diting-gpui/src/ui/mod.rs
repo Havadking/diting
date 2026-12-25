@@ -3,6 +3,8 @@
 pub mod feed_card;
 pub mod lightbox;
 pub mod market_strip;
+pub mod mine_view;
 pub mod settings_modal;
 pub mod sidebar;
+pub mod summary_view;
 pub mod title_bar;

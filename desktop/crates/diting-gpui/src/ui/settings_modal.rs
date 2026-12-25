@@ -1,6 +1,7 @@
 //! 一期核心设置弹窗：监控用户管理 + 基础监控/提示音/桌面设置。
 
 use diting_core::engine::sound::SOUNDS;
+use diting_core::engine::summary::{AiSettingsResp, THINKING_MODES};
 use diting_core::models::{AppConfig, DesktopSettings, UserConfig, UserSource, WatchPriority};
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputState};
@@ -14,6 +15,8 @@ use crate::theme::{parse_hex_color, DitingPalette};
 pub enum SettingsTab {
     Users,
     General,
+    Ai,
+    Tts,
 }
 
 pub enum SettingsAction {
@@ -39,6 +42,17 @@ pub enum SettingsAction {
     ToggleAutostart,
     TestToast,
     TestTts,
+    // AI 日报配置
+    SelectAiProfile(String),
+    DeleteAiProfile(String),
+    CycleAiThinking,
+    SaveAiProfile,
+    TestAiConnection,
+    // TTS 高级配置
+    SetTtsProvider(String),
+    AdjustTtsRate(f64),
+    AdjustTtsVolume(i16),
+    SaveTtsSettings,
 }
 
 pub struct SettingsProps<'a> {
@@ -50,6 +64,15 @@ pub struct SettingsProps<'a> {
     pub add_name_input: &'a Entity<InputState>,
     pub add_source: UserSource,
     pub probe_busy: bool,
+    pub ai_settings: Option<&'a AiSettingsResp>,
+    pub ai_name_input: &'a Entity<InputState>,
+    pub ai_url_input: &'a Entity<InputState>,
+    pub ai_model_input: &'a Entity<InputState>,
+    pub ai_key_input: &'a Entity<InputState>,
+    pub ai_thinking: &'a str,
+    pub ai_busy: bool,
+    pub tts_key_input: &'a Entity<InputState>,
+    pub tts_voice_input: &'a Entity<InputState>,
     pub status_hint: Option<&'a str>,
     pub palette: &'a DitingPalette,
 }
@@ -79,6 +102,8 @@ pub fn render_settings_modal(
     let on_close = on_action.clone();
     let on_tab_u = on_action.clone();
     let on_tab_g = on_action.clone();
+    let on_tab_a = on_action.clone();
+    let on_tab_t = on_action.clone();
 
     let header = h_flex()
         .w_full()
@@ -144,6 +169,52 @@ pub fn render_settings_modal(
                             on_tab_g(SettingsAction::SwitchTab(SettingsTab::General), w, cx);
                         })
                         .child("监控与桌面"),
+                )
+                .child(
+                    div()
+                        .id("set-tab-ai")
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .text_xs()
+                        .cursor_pointer()
+                        .bg(if props.tab == SettingsTab::Ai {
+                            p.accent_soft
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .text_color(if props.tab == SettingsTab::Ai {
+                            p.accent
+                        } else {
+                            p.ink_2
+                        })
+                        .on_click(move |_, w, cx| {
+                            on_tab_a(SettingsAction::SwitchTab(SettingsTab::Ai), w, cx);
+                        })
+                        .child("AI 日报"),
+                )
+                .child(
+                    div()
+                        .id("set-tab-tts")
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .text_xs()
+                        .cursor_pointer()
+                        .bg(if props.tab == SettingsTab::Tts {
+                            p.accent_soft
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .text_color(if props.tab == SettingsTab::Tts {
+                            p.accent
+                        } else {
+                            p.ink_2
+                        })
+                        .on_click(move |_, w, cx| {
+                            on_tab_t(SettingsAction::SwitchTab(SettingsTab::Tts), w, cx);
+                        })
+                        .child("语音播报"),
                 ),
         )
         .child(
@@ -157,6 +228,8 @@ pub fn render_settings_modal(
     let body = match props.tab {
         SettingsTab::Users => render_users_tab(&props, on_action.clone()),
         SettingsTab::General => render_general_tab(&props, on_action.clone()),
+        SettingsTab::Ai => render_ai_tab(&props, on_action.clone()),
+        SettingsTab::Tts => render_tts_tab(&props, on_action.clone()),
     };
 
     div()
@@ -714,6 +787,387 @@ fn render_general_tab(
                     props.desktop.autostart,
                     Box::new(move |w, cx| on_auto(SettingsAction::ToggleAutostart, w, cx)),
                 )),
+        )
+        .into_any_element()
+}
+
+fn render_ai_tab(
+    props: &SettingsProps<'_>,
+    on_action: impl Fn(SettingsAction, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    let p = props.palette;
+    let on_think = on_action.clone();
+    let on_test = on_action.clone();
+    let on_save = on_action.clone();
+
+    let mut col = v_flex().w_full().gap_3();
+
+    // 已保存 Profile 列表
+    if let Some(ai) = props.ai_settings {
+        if !ai.profiles.is_empty() {
+            let mut list_box = v_flex()
+                .w_full()
+                .p_3()
+                .gap_2()
+                .rounded_lg()
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.line)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink_3)
+                        .child("已配置接口（点击切换当前生效模型）"),
+                );
+
+            for prof in &ai.profiles {
+                let is_active = ai.active == prof.id;
+                let id_sel = prof.id.clone();
+                let id_del = prof.id.clone();
+                let on_sel = on_action.clone();
+                let on_del = on_action.clone();
+
+                list_box = list_box.child(
+                    h_flex()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(if is_active { p.accent } else { p.line })
+                        .bg(if is_active { p.accent_soft } else { p.card })
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .id(SharedString::from(format!("ai-prof-{}", prof.id)))
+                                .flex_1()
+                                .gap_2()
+                                .items_center()
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    on_sel(SettingsAction::SelectAiProfile(id_sel.clone()), w, cx)
+                                })
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if is_active { p.accent } else { p.ink })
+                                        .child(prof.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .font_family("JetBrains Mono")
+                                        .text_xs()
+                                        .text_color(p.ink_2)
+                                        .child(prof.model.clone()),
+                                )
+                                .when(prof.has_key, |el| {
+                                    el.child(
+                                        div()
+                                            .font_family("JetBrains Mono")
+                                            .text_xs()
+                                            .text_color(p.ink_3)
+                                            .child(prof.key_hint.clone()),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("ai-del-{}", prof.id)))
+                                .text_xs()
+                                .text_color(p.danger)
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    on_del(SettingsAction::DeleteAiProfile(id_del.clone()), w, cx)
+                                })
+                                .child("删除"),
+                        ),
+                );
+            }
+            col = col.child(list_box);
+        }
+    }
+
+    let think_label = if props.ai_thinking.is_empty() {
+        "默认".to_string()
+    } else {
+        props.ai_thinking.to_string()
+    };
+
+    // 新增 / 编辑表单
+    let form = v_flex()
+        .w_full()
+        .p_3()
+        .gap_2p5()
+        .rounded_lg()
+        .bg(p.bg)
+        .border_1()
+        .border_color(p.line)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.ink_3)
+                .child("新增或更新接口配置"),
+        )
+        .child(
+            h_flex()
+                .gap_2()
+                .child(div().flex_1().child(Input::new(props.ai_name_input).small()))
+                .child(div().flex_1().child(Input::new(props.ai_model_input).small())),
+        )
+        .child(Input::new(props.ai_url_input).small())
+        .child(Input::new(props.ai_key_input).small())
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .pt_1()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().text_xs().text_color(p.ink_2).child("思考模式"))
+                        .child(
+                            div()
+                                .id("ai-cycle-thinking")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_md()
+                                .bg(p.card)
+                                .border_1()
+                                .border_color(p.line)
+                                .text_xs()
+                                .text_color(p.ink)
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    on_think(SettingsAction::CycleAiThinking, w, cx)
+                                })
+                                .child(format!(
+                                    "{think_label} ({}/{})",
+                                    THINKING_MODES
+                                        .iter()
+                                        .position(|m| *m == props.ai_thinking)
+                                        .unwrap_or(0)
+                                        + 1,
+                                    THINKING_MODES.len()
+                                )),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("ai-btn-test")
+                                .secondary()
+                                .small()
+                                .label(if props.ai_busy { "测试中…" } else { "测试连接" })
+                                .on_click(move |_, w, cx| {
+                                    on_test(SettingsAction::TestAiConnection, w, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("ai-btn-save")
+                                .primary()
+                                .small()
+                                .label("保存并设为当前")
+                                .on_click(move |_, w, cx| {
+                                    on_save(SettingsAction::SaveAiProfile, w, cx)
+                                }),
+                        ),
+                ),
+        );
+
+    col.child(form).into_any_element()
+}
+
+fn render_tts_tab(
+    props: &SettingsProps<'_>,
+    on_action: impl Fn(SettingsAction, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    let p = props.palette;
+    let is_doubao = props.desktop.tts_provider == "doubao";
+
+    let on_sys = on_action.clone();
+    let on_db = on_action.clone();
+    let on_r_dec = on_action.clone();
+    let on_r_inc = on_action.clone();
+    let on_v_dec = on_action.clone();
+    let on_v_inc = on_action.clone();
+    let on_save = on_action.clone();
+    let on_test = on_action.clone();
+
+    v_flex()
+        .w_full()
+        .gap_3()
+        .child(
+            v_flex()
+                .w_full()
+                .p_3()
+                .gap_2p5()
+                .rounded_lg()
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.line)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink_3)
+                        .child("语音引擎"),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("tts-prov-sys")
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
+                                .text_xs()
+                                .cursor_pointer()
+                                .bg(if !is_doubao { p.accent_soft } else { p.card })
+                                .text_color(if !is_doubao { p.accent } else { p.ink_2 })
+                                .on_click(move |_, w, cx| {
+                                    on_sys(SettingsAction::SetTtsProvider("system".to_string()), w, cx)
+                                })
+                                .child("Windows 系统语音"),
+                        )
+                        .child(
+                            div()
+                                .id("tts-prov-doubao")
+                                .px_3()
+                                .py_1p5()
+                                .rounded_md()
+                                .text_xs()
+                                .cursor_pointer()
+                                .bg(if is_doubao { p.accent_soft } else { p.card })
+                                .text_color(if is_doubao { p.accent } else { p.ink_2 })
+                                .on_click(move |_, w, cx| {
+                                    on_db(SettingsAction::SetTtsProvider("doubao".to_string()), w, cx)
+                                })
+                                .child("豆包语音合成 3.0"),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_sm().text_color(p.ink).child("播报语速"))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Button::new("tts-rate-dec")
+                                        .secondary()
+                                        .small()
+                                        .label("−0.1")
+                                        .on_click(move |_, w, cx| {
+                                            on_r_dec(SettingsAction::AdjustTtsRate(-0.1), w, cx)
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .font_family("JetBrains Mono")
+                                        .text_sm()
+                                        .text_color(p.ink)
+                                        .child(format!("{:.1}x", props.config.tts_rate)),
+                                )
+                                .child(
+                                    Button::new("tts-rate-inc")
+                                        .secondary()
+                                        .small()
+                                        .label("+0.1")
+                                        .on_click(move |_, w, cx| {
+                                            on_r_inc(SettingsAction::AdjustTtsRate(0.1), w, cx)
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_sm().text_color(p.ink).child("播报音量"))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Button::new("tts-vol-dec")
+                                        .secondary()
+                                        .small()
+                                        .label("−10")
+                                        .on_click(move |_, w, cx| {
+                                            on_v_dec(SettingsAction::AdjustTtsVolume(-10), w, cx)
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .font_family("JetBrains Mono")
+                                        .text_sm()
+                                        .text_color(p.ink)
+                                        .child(format!("{}%", props.config.tts_volume)),
+                                )
+                                .child(
+                                    Button::new("tts-vol-inc")
+                                        .secondary()
+                                        .small()
+                                        .label("+10")
+                                        .on_click(move |_, w, cx| {
+                                            on_v_inc(SettingsAction::AdjustTtsVolume(10), w, cx)
+                                        }),
+                                ),
+                        ),
+                ),
+        )
+        .when(is_doubao, |col| {
+            col.child(
+                v_flex()
+                    .w_full()
+                    .p_3()
+                    .gap_2()
+                    .rounded_lg()
+                    .bg(p.bg)
+                    .border_1()
+                    .border_color(p.line)
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.ink_3)
+                            .child("豆包 3.0 接口凭据"),
+                    )
+                    .child(Input::new(props.tts_key_input).small())
+                    .child(Input::new(props.tts_voice_input).small()),
+            )
+        })
+        .child(
+            h_flex()
+                .gap_2()
+                .justify_end()
+                .child(
+                    Button::new("tts-tab-test")
+                        .secondary()
+                        .small()
+                        .label("试听播报")
+                        .on_click(move |_, w, cx| on_test(SettingsAction::TestTts, w, cx)),
+                )
+                .child(
+                    Button::new("tts-tab-save")
+                        .primary()
+                        .small()
+                        .label("保存语音配置")
+                        .on_click(move |_, w, cx| on_save(SettingsAction::SaveTtsSettings, w, cx)),
+                ),
         )
         .into_any_element()
 }

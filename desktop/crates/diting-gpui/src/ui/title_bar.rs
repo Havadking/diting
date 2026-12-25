@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use diting_core::models::StatusPayload;
-use diting_core::ui_prefs::ThemeMode;
+use diting_core::ui_prefs::{AppView, ThemeMode};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -16,6 +16,7 @@ use gpui_kit::*;
 use crate::theme::DitingPalette;
 
 pub enum TopBarAction {
+    SwitchView(AppView),
     ToggleRunning,
     ToggleKind(String),
     ClearSearch,
@@ -31,6 +32,7 @@ pub enum TopBarAction {
 }
 
 pub struct TopBarProps<'a> {
+    pub active_view: AppView,
     pub status: &'a StatusPayload,
     pub search_input: &'a Entity<InputState>,
     pub search_active: bool,
@@ -58,6 +60,9 @@ pub fn render_title_bar(
 ) -> AnyElement {
     let p = props.palette;
     let on_run = on_action.clone();
+    let on_v_feed = on_action.clone();
+    let on_v_sum = on_action.clone();
+    let on_v_mine = on_action.clone();
     let on_clear = on_action.clone();
     let on_market = on_action.clone();
     let on_sound = on_action.clone();
@@ -79,10 +84,10 @@ pub fn render_title_bar(
         kind_row = kind_row.child(
             div()
                 .id(SharedString::from(format!("kind-chip-{kind}")))
-                .px_1p5()
-                .py_0p5()
+                .px(px(6.0))
+                .py(px(2.0))
                 .rounded_sm()
-                .text_xs()
+                .text_size(px(12.0))
                 .cursor_pointer()
                 .bg(if active {
                     p.accent_soft
@@ -102,10 +107,10 @@ pub fn render_title_bar(
                          cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
         div()
             .id(id)
-            .px_2()
-            .py_0p5()
+            .px(px(7.0))
+            .py(px(2.0))
             .rounded_sm()
-            .text_xs()
+            .text_size(px(12.0))
             .cursor_pointer()
             .bg(if active {
                 p.accent_soft
@@ -189,7 +194,7 @@ pub fn render_title_bar(
                         .items_center()
                         .font_family("Diting Serif")
                         .font_weight(FontWeight::BOLD)
-                        .text_base()
+                        .text_size(px(16.0))
                         .text_color(p.ink)
                         .window_control_area(WindowControlArea::Drag)
                         .child("谛听"),
@@ -226,48 +231,148 @@ pub fn render_title_bar(
                                 .text_color(p.ink_2)
                                 .child(if props.status.running { "监控中" } else { "已暂停" }),
                         ),
+                )
+                // 一级视图切换分段控件：动态 | 日报 | 我的
+                .child(
+                    h_flex()
+                        .p_0p5()
+                        .gap_0p5()
+                        .rounded_md()
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.line)
+                        .child(
+                            div()
+                                .id("nav-view-feed")
+                                .px(px(8.0))
+                                .py(px(2.0))
+                                .rounded_sm()
+                                .text_size(px(12.0))
+                                .cursor_pointer()
+                                .bg(if props.active_view == AppView::Feed {
+                                    p.card
+                                } else {
+                                    gpui_kit::transparent_black()
+                                })
+                                .text_color(if props.active_view == AppView::Feed {
+                                    p.accent
+                                } else {
+                                    p.ink_2
+                                })
+                                .font_weight(if props.active_view == AppView::Feed {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .on_click(move |_, w, cx| {
+                                    on_v_feed(TopBarAction::SwitchView(AppView::Feed), w, cx);
+                                })
+                                .child("动态"),
+                        )
+                        .child(
+                            div()
+                                .id("nav-view-summary")
+                                .px(px(8.0))
+                                .py(px(2.0))
+                                .rounded_sm()
+                                .text_size(px(12.0))
+                                .cursor_pointer()
+                                .bg(if props.active_view == AppView::Summary {
+                                    p.card
+                                } else {
+                                    gpui_kit::transparent_black()
+                                })
+                                .text_color(if props.active_view == AppView::Summary {
+                                    p.accent
+                                } else {
+                                    p.ink_2
+                                })
+                                .font_weight(if props.active_view == AppView::Summary {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .on_click(move |_, w, cx| {
+                                    on_v_sum(TopBarAction::SwitchView(AppView::Summary), w, cx);
+                                })
+                                .child("日报"),
+                        )
+                        .child(
+                            div()
+                                .id("nav-view-mine")
+                                .px(px(8.0))
+                                .py(px(2.0))
+                                .rounded_sm()
+                                .text_size(px(12.0))
+                                .cursor_pointer()
+                                .bg(if props.active_view == AppView::Mine {
+                                    p.card
+                                } else {
+                                    gpui_kit::transparent_black()
+                                })
+                                .text_color(if props.active_view == AppView::Mine {
+                                    p.accent
+                                } else {
+                                    p.ink_2
+                                })
+                                .font_weight(if props.active_view == AppView::Mine {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .on_click(move |_, w, cx| {
+                                    on_v_mine(TopBarAction::SwitchView(AppView::Mine), w, cx);
+                                })
+                                .child("我的"),
+                        ),
                 ),
         )
-        // 中间：搜索框 + 类型过滤（纯客户区，100% 响应输入与点击）
-        .child(
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .flex_shrink_0()
-                .child(
-                    div()
-                        .w(px(210.0))
-                        .child(Input::new(props.search_input).small()),
-                )
-                .when(props.search_active, |el| {
-                    el.child(
+        // 中间：仅在「动态」视图下显示搜索框与类型过滤（弹性宽度防止挤压右侧按钮）
+        .when(props.active_view == AppView::Feed, |bar| {
+            bar.child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .max_w(px(300.0))
+                    .gap(px(6.0))
+                    .items_center()
+                    .child(
                         div()
-                            .id("topbar-clear-search")
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .text_xs()
-                            .text_color(p.ink_3)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(p.hover).text_color(p.ink))
-                            .on_click(move |_, w, cx| {
-                                on_clear(TopBarAction::ClearSearch, w, cx);
-                            })
-                            .child("清除"),
+                            .flex_1()
+                            .min_w(px(80.0))
+                            .max_w(px(160.0))
+                            .child(Input::new(props.search_input).small()),
                     )
-                })
-                .when_some(props.search_info, |el, info| {
-                    el.child(
-                        div()
-                            .font_family("JetBrains Mono")
-                            .text_xs()
-                            .text_color(p.ink_3)
-                            .flex_shrink_0()
-                            .child(info),
-                    )
-                })
-                .child(kind_row),
-        )
+                    .when(props.search_active, |el| {
+                        el.child(
+                            div()
+                                .id("topbar-clear-search")
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_sm()
+                                .text_xs()
+                                .text_color(p.ink_3)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.hover).text_color(p.ink))
+                                .on_click(move |_, w, cx| {
+                                    on_clear(TopBarAction::ClearSearch, w, cx);
+                                })
+                                .child("清除"),
+                        )
+                    })
+                    .when_some(props.search_info, |el, info| {
+                        el.child(
+                            div()
+                                .font_family("JetBrains Mono")
+                                .text_xs()
+                                .text_color(p.ink_3)
+                                .flex_shrink_0()
+                                .child(info),
+                        )
+                    })
+                    .child(kind_row),
+            )
+        })
         // 中间弹性拖拽区：按住空白处可自由拖拽窗口、双击最大化
         .child(
             div()
@@ -315,16 +420,16 @@ pub fn render_title_bar(
                 .child(
                     h_flex()
                         .items_center()
-                        .gap_0p5()
-                        .px_1()
+                        .gap(px(2.0))
+                        .px(px(4.0))
                         .rounded_sm()
                         .border_1()
                         .border_color(p.line)
                         .child(
                             div()
                                 .id("btn-zoom-out")
-                                .px_1()
-                                .text_xs()
+                                .px(px(4.0))
+                                .text_size(px(12.0))
                                 .text_color(p.ink_2)
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(p.ink))
@@ -336,9 +441,9 @@ pub fn render_title_bar(
                         .child(
                             div()
                                 .id("btn-zoom-reset")
-                                .px_1()
+                                .px(px(4.0))
                                 .font_family("JetBrains Mono")
-                                .text_xs()
+                                .text_size(px(12.0))
                                 .text_color(p.ink_2)
                                 .cursor_pointer()
                                 .on_click(move |_, w, cx| {
@@ -349,8 +454,8 @@ pub fn render_title_bar(
                         .child(
                             div()
                                 .id("btn-zoom-in")
-                                .px_1()
-                                .text_xs()
+                                .px(px(4.0))
+                                .text_size(px(12.0))
                                 .text_color(p.ink_2)
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(p.ink))

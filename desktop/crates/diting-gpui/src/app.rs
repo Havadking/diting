@@ -5,8 +5,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::{Duration as ChronoDuration, NaiveDate};
 use diting_core::crawler::images::image_cache_path;
+use diting_core::db::my_replies::{MyReplyEntry, MyReplyTarget, MySyncMeta, MySyncState};
+use diting_core::db::summaries::SummaryRecord;
+use diting_core::engine::my_sync::{MyRepliesQueryReq, MySyncReq};
 use diting_core::engine::sound::{play_sound_async, resolve_batch_sound};
+use diting_core::engine::summary::{
+    AiProfileInput, AiSettingsResp, GenerateSummaryReq, SaveAiSettingsReq, TestAiReq,
+    THINKING_MODES,
+};
 use diting_core::engine::{EngineEvent, MonitorEngine};
 use diting_core::models::{
     AppConfig, AppConfigPatch, DesktopSettings, DesktopSettingsPatch, FocusItemPayload,
@@ -15,7 +23,7 @@ use diting_core::models::{
 };
 use diting_core::paths::DataPaths;
 use diting_core::ui_prefs::{
-    clamp_ui_zoom, load_ui_prefs, save_ui_prefs, UiPrefs, UI_ZOOM_STEP,
+    clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView, UiPrefs, UI_ZOOM_STEP,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::*;
@@ -29,10 +37,12 @@ use crate::theme::{apply_kit_theme, apply_window_zoom, DitingPalette};
 use crate::ui::feed_card::{render_feed_row, FeedCardAction, FeedRow};
 use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
 use crate::ui::market_strip::render_market_strip;
+use crate::ui::mine_view::{render_mine_view, MineAction, MineViewProps};
 use crate::ui::settings_modal::{
     render_settings_modal, SettingsAction, SettingsProps, SettingsTab,
 };
 use crate::ui::sidebar::{render_sidebar, SidebarAction, SidebarProps, UNGROUPED_KEY};
+use crate::ui::summary_view::{render_summary_view, SummaryAction, SummaryViewProps};
 use crate::ui::title_bar::{render_title_bar, TopBarAction, TopBarProps};
 use crate::utils::content::today_str;
 use crate::utils::stock::IncrementalStockDict;
@@ -89,6 +99,39 @@ pub struct DitingApp {
     search_engine: Option<String>,
     search_seq: u64,
 
+    // 二期：AI 日报状态
+    summary_date: String,
+    summary_user: Option<String>,
+    summary_record: Option<SummaryRecord>,
+    summary_done_users: HashSet<String>,
+    summary_current_count: usize,
+    summary_busy: bool,
+    summary_error: Option<String>,
+
+    // 二期：「我的评论」状态
+    mine_uid_input: Entity<InputState>,
+    mine_search_input: Entity<InputState>,
+    mine_items: Vec<MyReplyEntry>,
+    mine_total: u64,
+    mine_matched: u64,
+    mine_has_more: bool,
+    mine_loading_more: bool,
+    mine_targets: Vec<MyReplyTarget>,
+    mine_selected_target: Option<String>,
+    mine_meta: Option<MySyncMeta>,
+    mine_sync: MySyncState,
+
+    // 二期：AI / TTS 高级设置表单状态
+    ai_settings: Option<AiSettingsResp>,
+    ai_name_input: Entity<InputState>,
+    ai_url_input: Entity<InputState>,
+    ai_model_input: Entity<InputState>,
+    ai_key_input: Entity<InputState>,
+    ai_thinking: String,
+    ai_busy: bool,
+    tts_key_input: Entity<InputState>,
+    tts_voice_input: Entity<InputState>,
+
     // 按需图片下载去重集合
     inflight_images: Arc<std::sync::Mutex<HashSet<String>>>,
 
@@ -121,6 +164,34 @@ impl DitingApp {
             cx.new(|cx| InputState::new(window, cx).placeholder("输入 UID 或主页/帖子链接"));
         let add_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("昵称（可留空由探测自动填充）"));
+        let mine_uid_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("输入我的股吧 UID"));
+        let mine_search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("搜索我的评论…"));
+        let ai_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("配置名称（如 DeepSeek）"));
+        let ai_url_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("接口地址（如 https://api.deepseek.com/v1）")
+        });
+        let ai_model_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("模型名（如 deepseek-chat）"));
+        let ai_key_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("API Key（留空则沿用已存密钥）"));
+        let tts_key_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("豆包 3.0 API Key");
+            if !snap.desktop.doubao_api_key.is_empty() {
+                s.set_value(snap.desktop.doubao_api_key.clone(), window, cx);
+            }
+            s
+        });
+        let tts_voice_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("默认音色 ID");
+            if !snap.desktop.doubao_default_voice.is_empty() {
+                s.set_value(snap.desktop.doubao_default_voice.clone(), window, cx);
+            }
+            s
+        });
 
         let kind_off: HashSet<String> = prefs.filter.kind_off.iter().cloned().collect();
         let group_fold: HashSet<String> = prefs.group_fold.iter().cloned().collect();
@@ -142,6 +213,18 @@ impl DitingApp {
                 }
             },
         );
+        let sub_mine_search = cx.subscribe_in(
+            &mine_search_input,
+            window,
+            |this, _state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.refresh_mine(cx);
+                }
+            },
+        );
+
+        let default_summary_user = snap.users.first().map(|u| u.name.clone());
+        let initial_ai_settings = engine.get_ai_settings().ok();
 
         // 初始条目按时间正序排列（最旧在上、最新在最下方）
         let mut initial_items = snap.items;
@@ -188,11 +271,40 @@ impl DitingApp {
             search_results: None,
             search_engine: None,
             search_seq: 0,
+            summary_date: today_str(),
+            summary_user: default_summary_user,
+            summary_record: None,
+            summary_done_users: HashSet::new(),
+            summary_current_count: 0,
+            summary_busy: false,
+            summary_error: None,
+            mine_uid_input,
+            mine_search_input,
+            mine_items: Vec::new(),
+            mine_total: 0,
+            mine_matched: 0,
+            mine_has_more: false,
+            mine_loading_more: false,
+            mine_targets: Vec::new(),
+            mine_selected_target: None,
+            mine_meta: None,
+            mine_sync: MySyncState::default(),
+            ai_settings: initial_ai_settings,
+            ai_name_input,
+            ai_url_input,
+            ai_model_input,
+            ai_key_input,
+            ai_thinking: String::new(),
+            ai_busy: false,
+            tts_key_input,
+            tts_voice_input,
             inflight_images: Arc::new(std::sync::Mutex::new(HashSet::new())),
-            _subscriptions: vec![sub_search],
+            _subscriptions: vec![sub_search, sub_mine_search],
         };
 
         app.rebuild_rows();
+        app.refresh_summary();
+        app.refresh_mine_initial(window, cx);
         app.spawn_engine_event_pump(cx);
         app.spawn_platform_command_pump(cmd_rx, window, cx);
         app
@@ -363,7 +475,14 @@ impl DitingApp {
                     let _ = notify::send_toast(&title, &body, focus, self.cmd_tx.clone());
                 }
             }
-            EngineEvent::MySync(_) => {}
+            EngineEvent::MySync(st) => {
+                let finished = !st.running && self.mine_sync.running;
+                self.mine_sync = st;
+                if finished {
+                    self.refresh_mine(cx);
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -844,6 +963,16 @@ impl DitingApp {
         cx: &mut Context<Self>,
     ) {
         match action {
+            TopBarAction::SwitchView(v) => {
+                self.prefs.view = v;
+                self.persist_prefs();
+                match v {
+                    AppView::Summary => self.refresh_summary(),
+                    AppView::Mine => self.refresh_mine(cx),
+                    AppView::Feed => {}
+                }
+                cx.notify();
+            }
             TopBarAction::ToggleRunning => self.toggle_running(cx),
             TopBarAction::ToggleKind(k) => {
                 if !self.kind_off.remove(&k) {
@@ -889,6 +1018,7 @@ impl DitingApp {
             TopBarAction::OpenSettings => {
                 self.settings_open = true;
                 self.settings_hint = None;
+                self.ai_settings = self.engine.get_ai_settings().ok();
                 cx.notify();
             }
         }
@@ -1236,6 +1366,476 @@ impl DitingApp {
                 })
                 .detach();
             }
+            SettingsAction::SelectAiProfile(id) => {
+                if let Some(ai) = &self.ai_settings {
+                    let profiles: Vec<AiProfileInput> = ai
+                        .profiles
+                        .iter()
+                        .map(|p| AiProfileInput {
+                            id: Some(p.id.clone()),
+                            name: p.name.clone(),
+                            base_url: p.base_url.clone(),
+                            model: p.model.clone(),
+                            thinking: p.thinking.clone(),
+                            api_key: None,
+                        })
+                        .collect();
+                    let req = SaveAiSettingsReq {
+                        active: id.clone(),
+                        prompt: ai.prompt.clone(),
+                        profiles,
+                    };
+                    match self.engine.save_ai_settings(req) {
+                        Ok(resp) => {
+                            if let Some(sel) = resp.profiles.iter().find(|p| p.id == id) {
+                                self.ai_name_input
+                                    .update(cx, |s, cx| s.set_value(sel.name.clone(), window, cx));
+                                self.ai_url_input.update(cx, |s, cx| {
+                                    s.set_value(sel.base_url.clone(), window, cx)
+                                });
+                                self.ai_model_input
+                                    .update(cx, |s, cx| s.set_value(sel.model.clone(), window, cx));
+                                self.ai_key_input
+                                    .update(cx, |s, cx| s.set_value("", window, cx));
+                                self.ai_thinking = sel.thinking.clone();
+                            }
+                            self.ai_settings = Some(resp);
+                            self.settings_hint = Some("已切换当前 AI 接口".to_string());
+                        }
+                        Err(e) => self.settings_hint = Some(format!("切换失败：{e}")),
+                    }
+                }
+                cx.notify();
+            }
+            SettingsAction::DeleteAiProfile(id) => {
+                if let Some(ai) = &self.ai_settings {
+                    let profiles: Vec<AiProfileInput> = ai
+                        .profiles
+                        .iter()
+                        .filter(|p| p.id != id)
+                        .map(|p| AiProfileInput {
+                            id: Some(p.id.clone()),
+                            name: p.name.clone(),
+                            base_url: p.base_url.clone(),
+                            model: p.model.clone(),
+                            thinking: p.thinking.clone(),
+                            api_key: None,
+                        })
+                        .collect();
+                    let next_active = if ai.active == id {
+                        profiles
+                            .first()
+                            .and_then(|p| p.id.clone())
+                            .unwrap_or_default()
+                    } else {
+                        ai.active.clone()
+                    };
+                    let req = SaveAiSettingsReq {
+                        active: next_active,
+                        prompt: ai.prompt.clone(),
+                        profiles,
+                    };
+                    match self.engine.save_ai_settings(req) {
+                        Ok(resp) => {
+                            self.ai_settings = Some(resp);
+                            self.settings_hint = Some("已删除 AI 接口配置".to_string());
+                        }
+                        Err(e) => self.settings_hint = Some(format!("删除失败：{e}")),
+                    }
+                }
+                cx.notify();
+            }
+            SettingsAction::CycleAiThinking => {
+                let idx = THINKING_MODES
+                    .iter()
+                    .position(|m| *m == self.ai_thinking)
+                    .unwrap_or(0);
+                self.ai_thinking = THINKING_MODES[(idx + 1) % THINKING_MODES.len()].to_string();
+                cx.notify();
+            }
+            SettingsAction::SaveAiProfile => {
+                let name = self.ai_name_input.read(cx).value().trim().to_string();
+                let base_url = self.ai_url_input.read(cx).value().trim().to_string();
+                let model = self.ai_model_input.read(cx).value().trim().to_string();
+                let api_key = self.ai_key_input.read(cx).value().trim().to_string();
+                if name.is_empty() || base_url.is_empty() || model.is_empty() {
+                    self.settings_hint = Some("名称、接口地址与模型名均不能为空".to_string());
+                    cx.notify();
+                    return;
+                }
+                let mut profiles: Vec<AiProfileInput> = self
+                    .ai_settings
+                    .as_ref()
+                    .map(|ai| {
+                        ai.profiles
+                            .iter()
+                            .map(|p| AiProfileInput {
+                                id: Some(p.id.clone()),
+                                name: p.name.clone(),
+                                base_url: p.base_url.clone(),
+                                model: p.model.clone(),
+                                thinking: p.thinking.clone(),
+                                api_key: None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let target_id = if let Some(existing) = profiles.iter_mut().find(|p| p.name == name) {
+                    existing.base_url = base_url;
+                    existing.model = model;
+                    existing.thinking = self.ai_thinking.clone();
+                    if !api_key.is_empty() {
+                        existing.api_key = Some(api_key);
+                    }
+                    existing.id.clone().unwrap_or_default()
+                } else {
+                    let new_id = format!("p{}", chrono::Local::now().timestamp_millis());
+                    profiles.push(AiProfileInput {
+                        id: Some(new_id.clone()),
+                        name,
+                        base_url,
+                        model,
+                        thinking: self.ai_thinking.clone(),
+                        api_key: if api_key.is_empty() {
+                            None
+                        } else {
+                            Some(api_key)
+                        },
+                    });
+                    new_id
+                };
+
+                let prompt = self
+                    .ai_settings
+                    .as_ref()
+                    .map(|a| a.prompt.clone())
+                    .unwrap_or_default();
+                let req = SaveAiSettingsReq {
+                    active: target_id,
+                    prompt,
+                    profiles,
+                };
+                match self.engine.save_ai_settings(req) {
+                    Ok(resp) => {
+                        self.ai_settings = Some(resp);
+                        self.ai_key_input.update(cx, |s, cx| s.set_value("", window, cx));
+                        self.settings_hint = Some("已保存 AI 接口配置".to_string());
+                    }
+                    Err(e) => self.settings_hint = Some(format!("保存失败：{e}")),
+                }
+                cx.notify();
+            }
+            SettingsAction::TestAiConnection => {
+                let name = self.ai_name_input.read(cx).value().trim().to_string();
+                let base_url = self.ai_url_input.read(cx).value().trim().to_string();
+                let model = self.ai_model_input.read(cx).value().trim().to_string();
+                let api_key = self.ai_key_input.read(cx).value().trim().to_string();
+                let existing_id = self
+                    .ai_settings
+                    .as_ref()
+                    .and_then(|ai| ai.profiles.iter().find(|p| p.name == name))
+                    .map(|p| p.id.clone());
+
+                self.ai_busy = true;
+                self.settings_hint = Some("正在测试 AI 接口连通性…".to_string());
+                cx.notify();
+
+                let engine = self.engine.clone();
+                let thinking = self.ai_thinking.clone();
+                cx.spawn(async move |this, cx| {
+                    let req = TestAiReq {
+                        profile: AiProfileInput {
+                            id: existing_id,
+                            name,
+                            base_url,
+                            model,
+                            thinking,
+                            api_key: if api_key.is_empty() {
+                                None
+                            } else {
+                                Some(api_key)
+                            },
+                        },
+                    };
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            diting_core::runtime::tokio_handle()
+                                .block_on(engine.test_ai_connection(req))
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.ai_busy = false;
+                        this.settings_hint = Some(match res {
+                            Ok(r) => format!("连接成功：{}", r.reply),
+                            Err(e) => format!("连接失败：{e}"),
+                        });
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            SettingsAction::SetTtsProvider(provider) => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    tts_provider: Some(provider),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::AdjustTtsRate(delta) => {
+                let next = ((self.config.tts_rate + delta) * 10.0).round() / 10.0;
+                let clamped = next.clamp(0.5, 2.0);
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        tts_rate: Some(clamped),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::AdjustTtsVolume(delta) => {
+                let next = (self.config.tts_volume as i16 + delta).clamp(0, 100) as u8;
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        tts_volume: Some(next),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::SaveTtsSettings => {
+                let key = self.tts_key_input.read(cx).value().trim().to_string();
+                let voice = self.tts_voice_input.read(cx).value().trim().to_string();
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    doubao_api_key: Some(key),
+                    doubao_default_voice: if voice.is_empty() { None } else { Some(voice) },
+                    ..Default::default()
+                });
+                self.settings_hint = Some("已保存语音播报配置".to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    fn refresh_summary(&mut self) {
+        let Some(name) = self.summary_user.clone() else {
+            self.summary_record = None;
+            self.summary_current_count = 0;
+            return;
+        };
+        self.summary_error = None;
+        match self.engine.get_ai_summary(&name, &self.summary_date) {
+            Ok(resp) => {
+                self.summary_record = resp.summary;
+                self.summary_current_count = resp.current_count;
+                self.summary_done_users = resp.done.into_iter().collect();
+            }
+            Err(e) => {
+                self.summary_error = Some(format!("加载日报失败：{e}"));
+            }
+        }
+    }
+
+    fn shift_summary_date(&mut self, delta_days: i64) {
+        if let Ok(d) = NaiveDate::parse_from_str(&self.summary_date, "%Y-%m-%d") {
+            let next = d + ChronoDuration::days(delta_days);
+            self.summary_date = next.format("%Y-%m-%d").to_string();
+        }
+        self.refresh_summary();
+    }
+
+    fn handle_summary_action(&mut self, action: SummaryAction, cx: &mut Context<Self>) {
+        match action {
+            SummaryAction::PrevDay => {
+                self.shift_summary_date(-1);
+                cx.notify();
+            }
+            SummaryAction::NextDay => {
+                self.shift_summary_date(1);
+                cx.notify();
+            }
+            SummaryAction::Today => {
+                self.summary_date = today_str();
+                self.refresh_summary();
+                cx.notify();
+            }
+            SummaryAction::SelectUser(name) => {
+                self.summary_user = Some(name);
+                self.refresh_summary();
+                cx.notify();
+            }
+            SummaryAction::CopyMarkdown(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.show_banner("已复制日报 Markdown", cx);
+            }
+            SummaryAction::OpenAiSettings => {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Ai;
+                self.ai_settings = self.engine.get_ai_settings().ok();
+                cx.notify();
+            }
+            SummaryAction::Generate { force } => {
+                let Some(name) = self.summary_user.clone() else {
+                    return;
+                };
+                if self.summary_busy {
+                    return;
+                }
+                self.summary_busy = true;
+                self.summary_error = None;
+                cx.notify();
+
+                let engine = self.engine.clone();
+                let date = self.summary_date.clone();
+                cx.spawn(async move |this, cx| {
+                    let req = GenerateSummaryReq {
+                        name: name.clone(),
+                        date: date.clone(),
+                        force,
+                    };
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            diting_core::runtime::tokio_handle()
+                                .block_on(engine.generate_ai_summary(req))
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.summary_busy = false;
+                        match res {
+                            Ok(resp) => {
+                                this.summary_record = Some(resp.summary);
+                                this.summary_done_users.insert(name);
+                            }
+                            Err(e) => {
+                                this.summary_error = Some(format!("生成日报失败：{e}"));
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn refresh_mine_initial(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(resp) = self.engine.query_my_replies(MyRepliesQueryReq {
+            limit: Some(80),
+            ..Default::default()
+        }) {
+            if !resp.uid.is_empty() {
+                self.mine_uid_input
+                    .update(cx, |s, cx| s.set_value(resp.uid.clone(), window, cx));
+            }
+            self.apply_mine_resp(resp, false);
+        }
+    }
+
+    fn refresh_mine(&mut self, cx: &mut Context<Self>) {
+        let q = self.mine_search_input.read(cx).value().trim().to_string();
+        let req = MyRepliesQueryReq {
+            q: if q.is_empty() { None } else { Some(q) },
+            to: self.mine_selected_target.clone(),
+            limit: Some(80),
+            ..Default::default()
+        };
+        if let Ok(resp) = self.engine.query_my_replies(req) {
+            self.apply_mine_resp(resp, false);
+        }
+    }
+
+    fn apply_mine_resp(&mut self, resp: diting_core::engine::my_sync::MyRepliesResp, append: bool) {
+        if append {
+            let mut seen: HashSet<String> = self.mine_items.iter().map(|i| i.key.clone()).collect();
+            for it in resp.items {
+                if seen.insert(it.key.clone()) {
+                    self.mine_items.push(it);
+                }
+            }
+        } else {
+            self.mine_items = resp.items;
+            if let Some(t) = resp.total {
+                self.mine_total = t;
+            }
+            if let Some(m) = resp.matched {
+                self.mine_matched = m;
+            }
+            if let Some(targets) = resp.targets {
+                self.mine_targets = targets;
+            }
+            if resp.meta.is_some() {
+                self.mine_meta = resp.meta;
+            }
+        }
+        self.mine_has_more = resp.has_more;
+        self.mine_sync = resp.sync;
+    }
+
+    fn handle_mine_action(&mut self, action: MineAction, cx: &mut Context<Self>) {
+        match action {
+            MineAction::Sync { full } => {
+                let uid = self.mine_uid_input.read(cx).value().trim().to_string();
+                let req = MySyncReq {
+                    uid: if uid.is_empty() { None } else { Some(uid) },
+                    full: Some(full),
+                    cancel: Some(false),
+                };
+                match self.engine.sync_my_replies(req) {
+                    Ok(resp) => {
+                        self.mine_sync = resp.sync;
+                    }
+                    Err(e) => self.show_banner(format!("启动同步失败：{e}"), cx),
+                }
+                cx.notify();
+            }
+            MineAction::CancelSync => {
+                let _ = self.engine.sync_my_replies(MySyncReq {
+                    cancel: Some(true),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            MineAction::SelectTarget(target) => {
+                self.mine_selected_target = target;
+                self.refresh_mine(cx);
+                cx.notify();
+            }
+            MineAction::LoadMore => {
+                if self.mine_loading_more || !self.mine_has_more {
+                    return;
+                }
+                let Some(last) = self.mine_items.last() else {
+                    return;
+                };
+                self.mine_loading_more = true;
+                let q = self.mine_search_input.read(cx).value().trim().to_string();
+                let req = MyRepliesQueryReq {
+                    q: if q.is_empty() { None } else { Some(q) },
+                    to: self.mine_selected_target.clone(),
+                    before: Some(last.time.clone()),
+                    before_key: Some(last.key.clone()),
+                    limit: Some(80),
+                    ..Default::default()
+                };
+                if let Ok(resp) = self.engine.query_my_replies(req) {
+                    self.apply_mine_resp(resp, true);
+                }
+                self.mine_loading_more = false;
+                cx.notify();
+            }
+            MineAction::CopyText(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.show_banner("已复制到剪贴板", cx);
+            }
+            MineAction::OpenLink(url) => {
+                let _ = open::that(&url);
+            }
         }
     }
 
@@ -1265,6 +1865,7 @@ impl Render for DitingApp {
         let e_top = entity.clone();
         let title_bar = render_title_bar(
             TopBarProps {
+                active_view: self.prefs.view,
                 status: &self.status,
                 search_input: &self.search_input,
                 search_active: !self.search_query.trim().is_empty(),
@@ -1389,8 +1990,8 @@ impl Render for DitingApp {
             .when(self.prefs.show_market, |el| {
                 el.child(render_market_strip(self.market.as_ref(), &palette))
             })
-            .child(
-                h_flex()
+            .child(match self.prefs.view {
+                AppView::Feed => h_flex()
                     .flex_1()
                     .w_full()
                     .min_h_0()
@@ -1450,8 +2051,52 @@ impl Render for DitingApp {
                                         }),
                                 )
                             }),
-                    ),
-            );
+                    )
+                    .into_any_element(),
+                AppView::Summary => {
+                    let e_sum = entity.clone();
+                    render_summary_view(
+                        SummaryViewProps {
+                            date: &self.summary_date,
+                            selected_user: self.summary_user.as_deref(),
+                            users: &self.users,
+                            done_users: &self.summary_done_users,
+                            current_count: self.summary_current_count,
+                            summary: self.summary_record.as_ref(),
+                            busy: self.summary_busy,
+                            error: self.summary_error.as_deref(),
+                            zoom_pct: self.prefs.ui_zoom,
+                            palette: &palette,
+                        },
+                        move |action, _w, cx| {
+                            e_sum.update(cx, |this, cx| this.handle_summary_action(action, cx));
+                        },
+                    )
+                }
+                AppView::Mine => {
+                    let e_mine = entity.clone();
+                    render_mine_view(
+                        MineViewProps {
+                            uid_input: &self.mine_uid_input,
+                            search_input: &self.mine_search_input,
+                            items: &self.mine_items,
+                            total: self.mine_total,
+                            matched: self.mine_matched,
+                            has_more: self.mine_has_more,
+                            loading_more: self.mine_loading_more,
+                            targets: &self.mine_targets,
+                            selected_target: self.mine_selected_target.as_deref(),
+                            meta: self.mine_meta.as_ref(),
+                            sync_state: &self.mine_sync,
+                            zoom_pct: self.prefs.ui_zoom,
+                            palette: &palette,
+                        },
+                        move |action, _w, cx| {
+                            e_mine.update(cx, |this, cx| this.handle_mine_action(action, cx));
+                        },
+                    )
+                }
+            });
 
         // 底部轻提示横幅（避开右下角「↓ 最新」悬浮按钮）
         if let Some(msg) = &self.toast_banner {
@@ -1483,6 +2128,15 @@ impl Render for DitingApp {
                     add_name_input: &self.add_name_input,
                     add_source: self.add_source,
                     probe_busy: self.probe_busy,
+                    ai_settings: self.ai_settings.as_ref(),
+                    ai_name_input: &self.ai_name_input,
+                    ai_url_input: &self.ai_url_input,
+                    ai_model_input: &self.ai_model_input,
+                    ai_key_input: &self.ai_key_input,
+                    ai_thinking: &self.ai_thinking,
+                    ai_busy: self.ai_busy,
+                    tts_key_input: &self.tts_key_input,
+                    tts_voice_input: &self.tts_voice_input,
                     status_hint: self.settings_hint.as_deref(),
                     palette: &palette,
                 },
