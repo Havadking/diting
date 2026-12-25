@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ use diting_core::ui_prefs::{
     clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView, UiPrefs, UI_ZOOM_STEP,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -51,6 +52,92 @@ use crate::ui::summary_view::{render_summary_view, SummaryAction, SummaryViewPro
 use crate::ui::title_bar::{render_title_bar, TopBarAction, TopBarProps};
 use crate::utils::content::{today_str, weekday_of};
 use crate::utils::stock::IncrementalStockDict;
+
+const ESTIMATED_ROW_PX: f32 = 135.0;
+
+/// 按全列表真实总条目数比例映射的滚动条句柄。
+///
+/// 解决 GPUI `ListState` 惰性测量导致刚打开时未渲染条目高度为 0、滑块过长且无法一把拉到顶的问题。
+#[derive(Clone)]
+struct FeedScrollbarHandle {
+    list: ListState,
+    row_count: Arc<AtomicUsize>,
+}
+
+impl FeedScrollbarHandle {
+    fn new(list: ListState) -> Self {
+        Self {
+            list,
+            row_count: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn set_row_count(&self, count: usize) {
+        self.row_count.store(count, Ordering::Relaxed);
+    }
+}
+
+impl ScrollbarHandle for FeedScrollbarHandle {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.list.viewport_bounds()
+    }
+
+    fn content_size(&self) -> gpui_kit::Size<Pixels> {
+        let vp = self.list.viewport_bounds().size;
+        let count = self.row_count.load(Ordering::Relaxed);
+        let est_h = (count as f32 * ESTIMATED_ROW_PX).max(f32::from(vp.height));
+        size(vp.width, px(est_h))
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        let vp_h = f32::from(self.list.viewport_bounds().size.height).max(1.0);
+        let count = self.row_count.load(Ordering::Relaxed);
+        if count <= 1 {
+            return Point::default();
+        }
+        let total_h = (count as f32 * ESTIMATED_ROW_PX).max(vp_h);
+        let max_scroll = (total_h - vp_h).max(0.0);
+        if max_scroll <= 0.0 {
+            return Point::default();
+        }
+        let visible_est = (vp_h / ESTIMATED_ROW_PX).max(1.0);
+        let max_top_ix = (count as f32 - visible_est).max(1.0);
+        let top_ix = self.list.logical_scroll_top().item_ix as f32;
+        let progress = (top_ix / max_top_ix).clamp(0.0, 1.0);
+        point(px(0.0), px(-progress * max_scroll))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let vp_h = f32::from(self.list.viewport_bounds().size.height).max(1.0);
+        let count = self.row_count.load(Ordering::Relaxed);
+        if count == 0 {
+            return;
+        }
+        let total_h = (count as f32 * ESTIMATED_ROW_PX).max(vp_h);
+        let max_scroll = (total_h - vp_h).max(1.0);
+        let progress = (-f32::from(offset.y) / max_scroll).clamp(0.0, 1.0);
+
+        if progress >= 0.995 {
+            self.list.scroll_to(ListOffset {
+                item_ix: count,
+                offset_in_item: px(0.0),
+            });
+        } else if progress <= 0.005 {
+            self.list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.0),
+            });
+        } else {
+            let visible_est = (vp_h / ESTIMATED_ROW_PX).max(1.0);
+            let max_top_ix = (count as f32 - visible_est).max(1.0);
+            let target_ix = ((progress * max_top_ix).round() as usize).min(count - 1);
+            self.list.scroll_to(ListOffset {
+                item_ix: target_ix,
+                offset_in_item: px(0.0),
+            });
+        }
+    }
+}
 
 pub struct DitingApp {
     engine: MonitorEngine,
@@ -79,6 +166,7 @@ pub struct DitingApp {
     user_counts: HashMap<String, usize>,
     total_visible: usize,
     list_state: ListState,
+    scrollbar_handle: FeedScrollbarHandle,
     stock_dict: IncrementalStockDict,
 
     // 交互态
@@ -167,6 +255,8 @@ impl DitingApp {
     ) -> Self {
         let snap = engine.snapshot(300);
         let mut prefs = load_ui_prefs(&paths.ui_prefs_path());
+        // 启动时始终展开当天分组，避免误折叠导致一打开看不到当天动态
+        prefs.collapsed_dates.remove(&today_str());
         if prefs.ui_zoom == 100 && snap.desktop.ui_zoom != 100 {
             prefs.ui_zoom = clamp_ui_zoom(snap.desktop.ui_zoom);
         }
@@ -240,6 +330,7 @@ impl DitingApp {
 
         // 最新在最下方：使用 ListAlignment::Bottom 天然锚定底部
         let list_state = ListState::new(0, ListAlignment::Bottom, px(600.0));
+        let scrollbar_handle = FeedScrollbarHandle::new(list_state.clone());
 
         // 订阅搜索框变更
         let sub_search = cx.subscribe_in(
@@ -290,6 +381,7 @@ impl DitingApp {
             user_counts: HashMap::new(),
             total_visible: 0,
             list_state,
+            scrollbar_handle,
             stock_dict,
             expanded_keys: HashSet::new(),
             new_keys: HashSet::new(),
@@ -855,6 +947,7 @@ impl DitingApp {
         }
 
         self.rows = rows;
+        self.scrollbar_handle.set_row_count(self.rows.len());
         self.list_state.reset(self.rows.len());
     }
 
@@ -2703,7 +2796,7 @@ impl Render for DitingApp {
                             .child(feed_area)
                             .when(!self.rows.is_empty(), |el| {
                                 el.child(
-                                    Scrollbar::vertical(&self.list_state)
+                                    Scrollbar::vertical(&self.scrollbar_handle)
                                         .mode(ScrollbarMode::Always),
                                 )
                             })
