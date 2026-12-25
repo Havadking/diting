@@ -19,6 +19,7 @@ pub enum TopBarAction {
     SwitchView(AppView),
     ToggleRunning,
     ToggleKind(String),
+    OpenDatePicker,
     ClearSearch,
     ToggleMarket,
     ToggleSound,
@@ -38,6 +39,7 @@ pub struct TopBarProps<'a> {
     pub search_active: bool,
     pub search_info: Option<String>,
     pub kind_off: &'a HashSet<String>,
+    pub date_label: Option<String>,
     pub show_market: bool,
     pub sound_enabled: bool,
     pub dense: bool,
@@ -64,6 +66,7 @@ pub fn render_title_bar(
     let on_v_sum = on_action.clone();
     let on_v_mine = on_action.clone();
     let on_clear = on_action.clone();
+    let on_date = on_action.clone();
     let on_market = on_action.clone();
     let on_sound = on_action.clone();
     let on_dense = on_action.clone();
@@ -370,7 +373,32 @@ pub fn render_title_bar(
                                 .child(info),
                         )
                     })
-                    .child(kind_row),
+                    .child(kind_row)
+                    .child(
+                        div()
+                            .id("topbar-date-btn")
+                            .px(px(7.0))
+                            .py(px(2.0))
+                            .rounded_sm()
+                            .text_size(px(12.0))
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .bg(if props.date_label.is_some() {
+                                p.accent_soft
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
+                            .text_color(if props.date_label.is_some() {
+                                p.accent
+                            } else {
+                                p.ink_2
+                            })
+                            .hover(|s| s.bg(p.hover).text_color(p.ink))
+                            .on_click(move |_, w, cx| {
+                                on_date(TopBarAction::OpenDatePicker, w, cx);
+                            })
+                            .child(props.date_label.unwrap_or_else(|| "日期".to_string())),
+                    ),
             )
         })
         // 中间弹性拖拽区：按住空白处可自由拖拽窗口、双击最大化

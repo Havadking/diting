@@ -701,6 +701,23 @@ impl MonitorEngine {
         self.shared.db.get_item_by_key(key)
     }
 
+    /// 列出库中有动态记录的历史日期及当日总条数（按日期降序）。
+    pub fn list_message_dates(&self) -> AppResult<Vec<(String, u64)>> {
+        self.shared.db.list_message_dates()
+    }
+
+    /// 按日期区间 `[date_from, date_to]`（含首尾）直查历史动态（时间正序）。
+    pub fn load_messages_by_date_range(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        limit: usize,
+    ) -> AppResult<Vec<MessageEntry>> {
+        self.shared
+            .db
+            .load_messages_by_date_range(date_from, date_to, limit)
+    }
+
     /// 探测用户 UID/链接并返回昵称（mock 模式下离线返回）。
     pub async fn probe_user(&self, uid: &str, source: UserSource) -> AppResult<ProbeUserResp> {
         if self.shared.mock_mode {

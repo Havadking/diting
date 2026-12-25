@@ -242,6 +242,54 @@ impl Database {
         })
     }
 
+    /// 列出库中有动态记录的历史日期及当日总条数（按日期降序，最多返回 180 天）。
+    pub fn list_message_dates(&self) -> AppResult<Vec<(String, u64)>> {
+        self.with_reader(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT substr(time, 1, 10) AS d, COUNT(*)
+                 FROM messages
+                 WHERE length(time) >= 10
+                 GROUP BY d
+                 ORDER BY d DESC
+                 LIMIT 180",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    let d: String = r.get(0)?;
+                    let c: i64 = r.get(1)?;
+                    Ok((d, c.max(0) as u64))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 按日期区间 `[date_from, date_to]`（含首尾，格式 `YYYY-MM-DD`）直查历史动态（时间正序）。
+    pub fn load_messages_by_date_range(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        limit: usize,
+    ) -> AppResult<Vec<MessageEntry>> {
+        let start = format!("{} 00:00:00", date_from);
+        let end = format!("{} 23:59:60", date_to);
+        let lim = limit.clamp(1, 5000) as i64;
+        self.with_reader(|conn| {
+            let sql = format!(
+                "SELECT {} FROM messages
+                 WHERE time >= ?1 AND time < ?2
+                 ORDER BY time ASC, key ASC
+                 LIMIT ?3",
+                SELECT_COLS
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt
+                .query_map(params![start, end, lim], row_to_entry)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+    }
+
     /// 清空 `messages` 表（注意：界面顶栏「清空列表」仅清内存展示，不调用此方法；仅用于测试或显式清库）。
     pub fn clear_messages(&self) -> AppResult<usize> {
         self.with_writer(|conn| {

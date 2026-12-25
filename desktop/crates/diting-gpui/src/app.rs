@@ -35,6 +35,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use crate::platform::tray::TrayManager;
 use crate::platform::{autostart, notify, window as win_platform, PlatformCommand};
 use crate::theme::{apply_kit_theme, apply_window_zoom, DitingPalette};
+use crate::ui::date_picker::{
+    render_date_picker_modal, DateFilter, DatePickerAction, DatePickerProps,
+};
 use crate::ui::feed_card::{render_feed_row, FeedCardAction, FeedRow};
 use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
 use crate::ui::market_strip::render_market_strip;
@@ -45,7 +48,7 @@ use crate::ui::settings_modal::{
 use crate::ui::sidebar::{render_sidebar, SidebarAction, SidebarProps, UNGROUPED_KEY};
 use crate::ui::summary_view::{render_summary_view, SummaryAction, SummaryViewProps};
 use crate::ui::title_bar::{render_title_bar, TopBarAction, TopBarProps};
-use crate::utils::content::today_str;
+use crate::utils::content::{today_str, weekday_of};
 use crate::utils::stock::IncrementalStockDict;
 
 pub struct DitingApp {
@@ -132,6 +135,12 @@ pub struct DitingApp {
     ai_busy: bool,
     tts_key_input: Entity<InputState>,
     tts_voice_input: Entity<InputState>,
+
+    // 历史日期直跳模式
+    date_filter: Option<DateFilter>,
+    date_items: Option<Vec<MessageEntry>>,
+    date_picker_open: bool,
+    available_dates: Vec<(String, u64)>,
 
     // 按需图片下载去重集合
     inflight_images: Arc<std::sync::Mutex<HashSet<String>>>,
@@ -299,6 +308,10 @@ impl DitingApp {
             ai_busy: false,
             tts_key_input,
             tts_voice_input,
+            date_filter: None,
+            date_items: None,
+            date_picker_open: false,
+            available_dates: Vec::new(),
             inflight_images: Arc::new(std::sync::Mutex::new(HashSet::new())),
             _subscriptions: vec![sub_search, sub_mine_search],
         };
@@ -682,6 +695,7 @@ impl DitingApp {
         let source_items: &[MessageEntry] = self
             .search_results
             .as_deref()
+            .or(self.date_items.as_deref())
             .unwrap_or(&self.items);
 
         // 统计各用户计数（仅受类型过滤影响，供侧栏展示）
@@ -743,8 +757,8 @@ impl DitingApp {
         let mut rows = Vec::with_capacity(source_items.len() + date_groups.len() + 2);
         let mut divider_placed = false;
 
-        // 顶部放「加载更早动态」
-        if self.search_results.is_none() && !self.items.is_empty() {
+        // 顶部放「加载更早动态」（仅在实时流模式下显示）
+        if self.search_results.is_none() && self.date_items.is_none() && !self.items.is_empty() {
             rows.push(FeedRow::LoadMore {
                 busy: self.older_busy,
                 has_more: self.has_more,
@@ -981,6 +995,11 @@ impl DitingApp {
                 }
                 self.persist_prefs();
                 self.rebuild_rows();
+                cx.notify();
+            }
+            TopBarAction::OpenDatePicker => {
+                self.available_dates = self.engine.list_message_dates().unwrap_or_default();
+                self.date_picker_open = true;
                 cx.notify();
             }
             TopBarAction::ClearSearch => {
@@ -1840,6 +1859,89 @@ impl DitingApp {
         }
     }
 
+    fn apply_date_filter(&mut self, filter: Option<DateFilter>, cx: &mut Context<Self>) {
+        self.date_picker_open = false;
+        self.date_filter = filter.clone();
+        match filter {
+            None => {
+                self.date_items = None;
+            }
+            Some(DateFilter::Single(d)) => {
+                match self.engine.load_messages_by_date_range(&d, &d, 5000) {
+                    Ok(items) => {
+                        self.stock_dict.ingest(&items);
+                        self.date_items = Some(items);
+                    }
+                    Err(e) => {
+                        self.show_banner(format!("查询日期失败：{e}"), cx);
+                        self.date_items = Some(Vec::new());
+                    }
+                }
+            }
+            Some(DateFilter::RecentDays(days)) => {
+                let end_str = today_str();
+                let start_str = NaiveDate::parse_from_str(&end_str, "%Y-%m-%d")
+                    .map(|d| (d - ChronoDuration::days(i64::from(days.saturating_sub(1)))).format("%Y-%m-%d").to_string())
+                    .unwrap_or_else(|_| end_str.clone());
+                match self
+                    .engine
+                    .load_messages_by_date_range(&start_str, &end_str, 5000)
+                {
+                    Ok(items) => {
+                        self.stock_dict.ingest(&items);
+                        self.date_items = Some(items);
+                    }
+                    Err(e) => {
+                        self.show_banner(format!("查询近 {days} 天失败：{e}"), cx);
+                        self.date_items = Some(Vec::new());
+                    }
+                }
+            }
+        }
+        self.feed_unread = 0;
+        self.rebuild_rows();
+        cx.notify();
+    }
+
+    fn shift_date_filter(&mut self, delta_days: i64, cx: &mut Context<Self>) {
+        let base_str = match &self.date_filter {
+            Some(DateFilter::Single(d)) => d.clone(),
+            _ => today_str(),
+        };
+        if let Ok(d) = NaiveDate::parse_from_str(&base_str, "%Y-%m-%d") {
+            let next = (d + ChronoDuration::days(delta_days))
+                .format("%Y-%m-%d")
+                .to_string();
+            self.apply_date_filter(Some(DateFilter::Single(next)), cx);
+        }
+    }
+
+    fn handle_date_picker_action(&mut self, action: DatePickerAction, cx: &mut Context<Self>) {
+        match action {
+            DatePickerAction::Close => {
+                self.date_picker_open = false;
+                cx.notify();
+            }
+            DatePickerAction::ClearToLive => {
+                self.apply_date_filter(None, cx);
+            }
+            DatePickerAction::SelectSingle(d) => {
+                self.apply_date_filter(Some(DateFilter::Single(d)), cx);
+            }
+            DatePickerAction::SelectOffsetDays(offset) => {
+                if let Ok(today) = NaiveDate::parse_from_str(&today_str(), "%Y-%m-%d") {
+                    let target = (today + ChronoDuration::days(offset))
+                        .format("%Y-%m-%d")
+                        .to_string();
+                    self.apply_date_filter(Some(DateFilter::Single(target)), cx);
+                }
+            }
+            DatePickerAction::SelectRecentDays(days) => {
+                self.apply_date_filter(Some(DateFilter::RecentDays(days)), cx);
+            }
+        }
+    }
+
     fn patch_user(&mut self, patch: ManageUserPatch, cx: &mut Context<Self>) {
         let req = ManageConfigReq {
             action: "update_all".to_string(),
@@ -1872,6 +1974,7 @@ impl Render for DitingApp {
                 search_active: !self.search_query.trim().is_empty(),
                 search_info,
                 kind_off: &self.kind_off,
+                date_label: self.date_filter.as_ref().map(|f| f.chip_label()),
                 show_market: self.prefs.show_market,
                 sound_enabled: self.desktop.sound_enabled,
                 dense: self.prefs.dense,
@@ -1968,6 +2071,9 @@ impl Render for DitingApp {
                         if this.lightbox.is_some() {
                             this.lightbox = None;
                             cx.notify();
+                        } else if this.date_picker_open {
+                            this.date_picker_open = false;
+                            cx.notify();
                         } else if this.settings_open {
                             this.settings_open = false;
                             cx.notify();
@@ -2003,6 +2109,100 @@ impl Render for DitingApp {
                             .flex_1()
                             .h_full()
                             .min_w_0()
+                            .when_some(self.date_filter.clone(), |col, df| {
+                                let e_prev = entity.clone();
+                                let e_next = entity.clone();
+                                let e_live = entity.clone();
+                                let count = self
+                                    .rows
+                                    .iter()
+                                    .filter(|r| matches!(r, FeedRow::Item { .. }))
+                                    .count();
+                                let desc = match &df {
+                                    DateFilter::Single(d) => {
+                                        format!("{d} {} · {count} 条", weekday_of(d))
+                                    }
+                                    DateFilter::RecentDays(n) => {
+                                        format!("最近 {n} 天 · {count} 条")
+                                    }
+                                };
+                                col.child(
+                                    h_flex()
+                                        .w_full()
+                                        .px_4()
+                                        .py_1p5()
+                                        .items_center()
+                                        .justify_between()
+                                        .bg(palette.accent_soft)
+                                        .border_b_1()
+                                        .border_color(palette.line)
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(palette.accent)
+                                                .child(format!("历史查看：{desc}")),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .gap_2()
+                                                .items_center()
+                                                .when(matches!(df, DateFilter::Single(_)), |r| {
+                                                    r.child(
+                                                        div()
+                                                            .id("hist-prev-day")
+                                                            .px_2()
+                                                            .py_0p5()
+                                                            .rounded_sm()
+                                                            .bg(palette.card)
+                                                            .text_xs()
+                                                            .text_color(palette.ink)
+                                                            .cursor_pointer()
+                                                            .on_click(move |_, _w, cx| {
+                                                                e_prev.update(cx, |this, cx| {
+                                                                    this.shift_date_filter(-1, cx)
+                                                                });
+                                                            })
+                                                            .child("‹ 前一天"),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("hist-next-day")
+                                                            .px_2()
+                                                            .py_0p5()
+                                                            .rounded_sm()
+                                                            .bg(palette.card)
+                                                            .text_xs()
+                                                            .text_color(palette.ink)
+                                                            .cursor_pointer()
+                                                            .on_click(move |_, _w, cx| {
+                                                                e_next.update(cx, |this, cx| {
+                                                                    this.shift_date_filter(1, cx)
+                                                                });
+                                                            })
+                                                            .child("后一天 ›"),
+                                                    )
+                                                })
+                                                .child(
+                                                    div()
+                                                        .id("hist-back-live")
+                                                        .px_2()
+                                                        .py_0p5()
+                                                        .rounded_sm()
+                                                        .bg(palette.accent)
+                                                        .text_xs()
+                                                        .text_color(rgb(0xffffff))
+                                                        .cursor_pointer()
+                                                        .on_click(move |_, _w, cx| {
+                                                            e_live.update(cx, |this, cx| {
+                                                                this.apply_date_filter(None, cx)
+                                                            });
+                                                        })
+                                                        .child("返回实时流"),
+                                                ),
+                                        ),
+                                )
+                            })
                             .child(feed_area)
                             .when(!self.rows.is_empty(), |el| {
                                 el.child(
@@ -2120,6 +2320,21 @@ impl Render for DitingApp {
                     .text_xs()
                     .child(msg.clone()),
             );
+        }
+
+        // 历史日期选择弹窗遮罩
+        if self.date_picker_open {
+            let e_dp = entity.clone();
+            root = root.child(render_date_picker_modal(
+                DatePickerProps {
+                    current: self.date_filter.as_ref(),
+                    dates: &self.available_dates,
+                    palette: &palette,
+                },
+                move |action, _w, cx| {
+                    e_dp.update(cx, |this, cx| this.handle_date_picker_action(action, cx));
+                },
+            ));
         }
 
         // 设置弹窗遮罩
