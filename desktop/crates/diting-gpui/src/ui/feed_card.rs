@@ -39,6 +39,7 @@ pub enum FeedRow {
         busy: bool,
         has_more: bool,
     },
+    BottomSpacer,
 }
 
 pub enum FeedCardAction {
@@ -182,6 +183,8 @@ pub fn render_feed_row(
                 })
                 .into_any_element()
         }
+
+        FeedRow::BottomSpacer => div().w_full().h(px(48.0)).into_any_element(),
 
         FeedRow::Item {
             entry,

@@ -70,7 +70,8 @@ pub struct DitingApp {
     expanded_keys: HashSet<String>,
     new_keys: HashSet<String>,
     focused_key: Option<String>,
-    unread_count: u32,
+    tray_unread: u32,
+    feed_unread: u32,
     lightbox: Option<LightboxState>,
     settings_open: bool,
     settings_tab: SettingsTab,
@@ -171,7 +172,8 @@ impl DitingApp {
             expanded_keys: HashSet::new(),
             new_keys: HashSet::new(),
             focused_key: None,
-            unread_count: 0,
+            tray_unread: 0,
+            feed_unread: 0,
             lightbox: None,
             settings_open: false,
             settings_tab: SettingsTab::Users,
@@ -293,9 +295,14 @@ impl DitingApp {
                 for k in &keys {
                     self.new_keys.insert(k.clone());
                 }
-                self.unread_count = self.unread_count.saturating_add(entries.len() as u32);
+                self.tray_unread = self.tray_unread.saturating_add(entries.len() as u32);
+                let visible_new = entries
+                    .iter()
+                    .filter(|e| self.matches_current_filter(e))
+                    .count() as u32;
+                self.feed_unread = self.feed_unread.saturating_add(visible_new);
                 if let Some(tray) = &self.tray {
-                    tray.update_status(self.status.running, self.unread_count);
+                    tray.update_status(self.status.running, self.tray_unread);
                 }
                 self.merge_entries(entries, true);
                 self.rebuild_rows();
@@ -318,7 +325,7 @@ impl DitingApp {
             EngineEvent::Status(st) => {
                 self.status = st;
                 if let Some(tray) = &self.tray {
-                    tray.update_status(self.status.running, self.unread_count);
+                    tray.update_status(self.status.running, self.tray_unread);
                 }
                 cx.notify();
             }
@@ -335,7 +342,8 @@ impl DitingApp {
             }
             EngineEvent::Cleared => {
                 self.items.clear();
-                self.unread_count = 0;
+                self.tray_unread = 0;
+                self.feed_unread = 0;
                 self.rebuild_rows();
                 cx.notify();
             }
@@ -369,7 +377,7 @@ impl DitingApp {
             PlatformCommand::ShowWindow => {
                 win_platform::bring_to_front();
                 window.activate_window();
-                self.unread_count = 0;
+                self.tray_unread = 0;
                 if let Some(tray) = &self.tray {
                     tray.update_status(self.status.running, 0);
                 }
@@ -509,6 +517,33 @@ impl DitingApp {
         .detach();
     }
 
+    /// 判断单条动态是否符合当前侧栏（用户/分组）与类型筛选条件。
+    fn matches_current_filter(&self, it: &MessageEntry) -> bool {
+        if self.kind_off.contains(&it.kind) {
+            return false;
+        }
+        let user_cfg = self.users.iter().find(|u| u.name == it.name);
+        let is_hidden = user_cfg.map(|u| u.hidden).unwrap_or(false);
+        if let Some(ref u) = self.prefs.filter.user {
+            if it.name != *u {
+                return false;
+            }
+        } else if is_hidden {
+            return false;
+        }
+        if let Some(ref g) = self.prefs.filter.group {
+            let ug = user_cfg.and_then(|u| u.group.as_deref()).unwrap_or("");
+            if g == UNGROUPED_KEY {
+                if !ug.is_empty() && self.groups.iter().any(|cfg| cfg.name == ug) {
+                    return false;
+                }
+            } else if ug != g.as_str() {
+                return false;
+            }
+        }
+        true
+    }
+
     fn rebuild_rows(&mut self) {
         let mut user_color_map: HashMap<&str, Option<String>> = HashMap::new();
         let mut group_of_user: HashMap<&str, &str> = HashMap::new();
@@ -639,6 +674,11 @@ impl DitingApp {
             }
         }
 
+        // 底部留白占位，确保最后一张卡片完整露出圆角底边且不被右下角悬浮按钮遮挡
+        if !rows.is_empty() {
+            rows.push(FeedRow::BottomSpacer);
+        }
+
         // 记录最新一条（正序末尾）为下次未读断点参考
         if self.prefs.last_seen_key.is_none() {
             if let Some(latest) = self.items.last() {
@@ -652,9 +692,13 @@ impl DitingApp {
 
     fn scroll_to_bottom(&mut self, cx: &mut Context<Self>) {
         if !self.rows.is_empty() {
-            self.list_state.scroll_to_reveal_item(self.rows.len() - 1);
+            self.list_state.scroll_to(ListOffset {
+                item_ix: self.rows.len(),
+                offset_in_item: px(0.0),
+            });
         }
-        self.unread_count = 0;
+        self.feed_unread = 0;
+        self.tray_unread = 0;
         if let Some(latest) = self.items.last() {
             self.prefs.last_seen_key = Some(latest.key.clone());
             self.persist_prefs();
@@ -855,14 +899,17 @@ impl DitingApp {
             SidebarAction::SelectAll => {
                 self.prefs.filter.user = None;
                 self.prefs.filter.group = None;
+                self.feed_unread = 0;
             }
             SidebarAction::SelectGroup(g) => {
                 self.prefs.filter.user = None;
                 self.prefs.filter.group = Some(g);
+                self.feed_unread = 0;
             }
             SidebarAction::SelectUser(u) => {
                 self.prefs.filter.user = Some(u);
                 self.prefs.filter.group = None;
+                self.feed_unread = 0;
             }
             SidebarAction::ToggleGroupFold(g) => {
                 if !self.group_fold.remove(&g) {
@@ -1357,7 +1404,7 @@ impl Render for DitingApp {
                             .child(feed_area)
                             .when(!self.rows.is_empty(), |el| {
                                 let e_bot = entity.clone();
-                                let unread = self.unread_count;
+                                let unread = self.feed_unread;
                                 el.child(
                                     div()
                                         .id("btn-scroll-bottom")
