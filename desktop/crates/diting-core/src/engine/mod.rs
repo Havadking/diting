@@ -393,7 +393,14 @@ impl MonitorEngine {
                 });
             let db = Arc::new(Database::open(paths.db_path())?);
             let state_store = StateStore::load(paths.state_path());
-            let recent = db.load_recent(MAX_ROWS).unwrap_or_default();
+            let today = Local::now().format("%Y-%m-%d").to_string();
+            let today_count = db
+                .load_messages_by_date_range(&today, &today, 5000)
+                .map(|v| v.len())
+                .unwrap_or(0);
+            let recent = db
+                .load_recent(MAX_ROWS.max(today_count))
+                .unwrap_or_default();
             (cfg, desktop, db, state_store, recent, "未启动".to_string())
         };
 
@@ -636,16 +643,23 @@ impl MonitorEngine {
             .running
     }
 
-    /// 构建首屏快照（返回内存中最近 `limit` 条升序动态 + 状态 + 配置 + 桌面设置 + 大盘快照）。
+    /// 构建首屏快照（返回最近 `limit` 条与「当天全部动态」的并集，确保启动即可直接拖滑条看到当天最早内容）。
     pub fn snapshot(&self, limit: usize) -> SnapshotPayload {
         let lim = limit.clamp(1, 5000);
+        let today_prefix = Local::now().format("%Y-%m-%d").to_string();
         let (items, mem_total) = {
             let st = self.shared.items_state.lock().expect("items_state 锁中毒");
             let mut sorted = st.items.clone();
             sorted.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
             let total = sorted.len();
-            if total > lim {
-                (sorted.split_off(total - lim), total)
+            let default_start = total.saturating_sub(lim);
+            let today_start = sorted
+                .iter()
+                .position(|it| it.time.as_str() >= today_prefix.as_str())
+                .unwrap_or(total);
+            let start = default_start.min(today_start);
+            if start > 0 {
+                (sorted.split_off(start), total)
             } else {
                 (sorted, total)
             }
