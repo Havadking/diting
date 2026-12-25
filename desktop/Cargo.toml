@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/diting-core",
+    "crates/diting-gpui",
+]
+# 旧 Tauri 壳在一期保留作对照，不纳入本 workspace 以避免依赖树交叉污染；二期验收通过后删除
+exclude = [
+    "src-tauri",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.2.0"
+authors = ["diting"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

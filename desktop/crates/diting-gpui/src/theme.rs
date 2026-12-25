@@ -1,0 +1,183 @@
+//! 「谛听」浅色 / 深色 / 跟随系统设计 Token、内嵌字体注册与全局无损缩放。
+
+use std::borrow::Cow;
+
+use diting_core::ui_prefs::ThemeMode as DitingThemeMode;
+use gpui_kit::component::theme::{Theme, ThemeMode as KitThemeMode};
+use gpui_kit::*;
+
+const FONT_SERIF: &[u8] = include_bytes!("../assets/fonts/diting-serif.woff2");
+const FONT_MONO: &[u8] = include_bytes!("../assets/fonts/jetbrains-mono.woff2");
+
+/// 注册内嵌离线字体（品牌衬线「谛听」+ 等宽数字 JetBrains Mono）。
+pub fn register_embedded_fonts(cx: &App) {
+    let fonts = vec![Cow::Borrowed(FONT_SERIF), Cow::Borrowed(FONT_MONO)];
+    if let Err(err) = cx.text_system().add_fonts(fonts) {
+        tracing::warn!("注册内嵌字体失败: {err}");
+    }
+}
+
+/// 谛听语义色板（1:1 映射原 `desktop/src/styles/tokens.css`）。
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub struct DitingPalette {
+    pub is_dark: bool,
+    pub chrome: Hsla,
+    pub side_bg: Hsla,
+    pub bg: Hsla,
+    pub card: Hsla,
+    pub card_hover: Hsla,
+    pub hover: Hsla,
+    pub line: Hsla,
+    pub line_strong: Hsla,
+    pub ink: Hsla,
+    pub ink_2: Hsla,
+    pub ink_3: Hsla,
+    pub accent: Hsla,
+    pub accent_soft: Hsla,
+    pub stock_red: Hsla,
+    pub stock_red_soft: Hsla,
+    pub ok: Hsla,
+    pub warn: Hsla,
+    pub warn_soft: Hsla,
+    pub danger: Hsla,
+    pub sel: Hsla,
+    pub new_glow: Hsla,
+    pub k_post_fg: Hsla,
+    pub k_post_bg: Hsla,
+    pub k_reply_fg: Hsla,
+    pub k_reply_bg: Hsla,
+    pub k_repost_fg: Hsla,
+    pub k_repost_bg: Hsla,
+    pub k_append_fg: Hsla,
+    pub k_append_bg: Hsla,
+}
+
+impl DitingPalette {
+    pub fn light() -> Self {
+        Self {
+            is_dark: false,
+            chrome: rgb(0xeff1f5).into(),
+            side_bg: rgb(0xf6f7fa).into(),
+            bg: rgb(0xf3f4f7).into(),
+            card: rgb(0xffffff).into(),
+            card_hover: rgb(0xfcfdff).into(),
+            hover: rgba(0x0f172a0d).into(),
+            line: rgba(0x0f172a14).into(),
+            line_strong: rgba(0x0f172a24).into(),
+            ink: rgb(0x181c24).into(),
+            ink_2: rgb(0x4a5262).into(),
+            ink_3: rgb(0x868e9e).into(),
+            accent: rgb(0x1772b4).into(),
+            accent_soft: rgb(0xe6f0f9).into(),
+            stock_red: rgb(0xd9383a).into(),
+            stock_red_soft: rgba(0xd9383a17).into(),
+            ok: rgb(0x1ba784).into(),
+            warn: rgb(0xd6a01d).into(),
+            warn_soft: rgba(0xd6a01d24).into(),
+            danger: rgb(0xed5126).into(),
+            sel: rgb(0xdbeafe).into(),
+            new_glow: rgb(0xfff6d9).into(),
+            k_post_fg: rgb(0x0a8f5b).into(),
+            k_post_bg: rgb(0xe4f5ec).into(),
+            k_reply_fg: rgb(0x1d4ed8).into(),
+            k_reply_bg: rgb(0xe9eefb).into(),
+            k_repost_fg: rgb(0xc2620a).into(),
+            k_repost_bg: rgb(0xfdf1e2).into(),
+            k_append_fg: rgb(0xb3550f).into(),
+            k_append_bg: rgb(0xf6ece0).into(),
+        }
+    }
+
+    pub fn dark() -> Self {
+        Self {
+            is_dark: true,
+            chrome: rgb(0x11141a).into(),
+            side_bg: rgb(0x151921).into(),
+            bg: rgb(0x0f1218).into(),
+            card: rgb(0x1a1e27).into(),
+            card_hover: rgb(0x202530).into(),
+            hover: rgba(0xffffff0f).into(),
+            line: rgba(0xffffff14).into(),
+            line_strong: rgba(0xffffff26).into(),
+            ink: rgb(0xe8ebf1).into(),
+            ink_2: rgb(0xb2b9c7).into(),
+            ink_3: rgb(0x747d8f).into(),
+            accent: rgb(0x5aa3e0).into(),
+            accent_soft: rgb(0x1d2f42).into(),
+            stock_red: rgb(0xf26161).into(),
+            stock_red_soft: rgba(0xf2616124).into(),
+            ok: rgb(0x3fc39e).into(),
+            warn: rgb(0xe0b04a).into(),
+            warn_soft: rgba(0xe0b04a29).into(),
+            danger: rgb(0xed5126).into(),
+            sel: rgb(0x243b55).into(),
+            new_glow: rgb(0x3a3320).into(),
+            k_post_fg: rgb(0x4fd39c).into(),
+            k_post_bg: rgb(0x17352a).into(),
+            k_reply_fg: rgb(0x8fb0ff).into(),
+            k_reply_bg: rgb(0x1f2a45).into(),
+            k_repost_fg: rgb(0xf0a352).into(),
+            k_repost_bg: rgb(0x3a2a16).into(),
+            k_append_fg: rgb(0xe59a5c).into(),
+            k_append_bg: rgb(0x362619).into(),
+        }
+    }
+
+    pub fn for_mode(mode: DitingThemeMode, window: &Window) -> Self {
+        let dark = match mode {
+            DitingThemeMode::Dark => true,
+            DitingThemeMode::Light => false,
+            DitingThemeMode::System => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+        };
+        if dark { Self::dark() } else { Self::light() }
+    }
+
+    pub fn kind_colors(&self, kind: &str) -> (Hsla, Hsla) {
+        match kind {
+            "发帖" | "推文" => (self.k_post_fg, self.k_post_bg),
+            "评论" => (self.k_reply_fg, self.k_reply_bg),
+            "转发" | "转推" => (self.k_repost_fg, self.k_repost_bg),
+            "追加" => (self.k_append_fg, self.k_append_bg),
+            _ => (self.ink_2, self.hover),
+        }
+    }
+}
+
+/// 将用户主题模式同步到 `gpui-component` 全局 `Theme`。
+pub fn apply_kit_theme(mode: DitingThemeMode, window: &mut Window, cx: &mut App) {
+    let dark = match mode {
+        DitingThemeMode::Dark => true,
+        DitingThemeMode::Light => false,
+        DitingThemeMode::System => matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
+    };
+    let kit_mode = if dark {
+        KitThemeMode::Dark
+    } else {
+        KitThemeMode::Light
+    };
+    Theme::change(kit_mode, Some(window), cx);
+}
+
+/// 根据缩放百分比（75–150）更新窗口 `rem_size`，实现整界面无损矢量缩放。
+pub fn apply_window_zoom(zoom_pct: u16, window: &mut Window) {
+    let clamped = zoom_pct.clamp(75, 150) as f32;
+    let base_rem = 16.0 * (clamped / 100.0);
+    window.set_rem_size(px(base_rem));
+}
+
+/// 解析 `#RRGGBB` 十六进制颜色字符串。
+pub fn parse_hex_color(hex: &str) -> Option<Hsla> {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() == 6 {
+        u32::from_str_radix(s, 16).ok().map(|v| rgb(v).into())
+    } else {
+        None
+    }
+}

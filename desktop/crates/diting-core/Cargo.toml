@@ -1,0 +1,36 @@
+[package]
+name = "diting-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "谛听核心引擎（抓取、SQLite/FTS5、大盘条、AI 日报、TTS 与合成提示音）"
+
+[dependencies]
+# 序列化与异步运行时
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+
+# HTTP 客户端（rustls + 系统根证书 + 系统代理 + 压缩）
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots", "http2", "charset", "system-proxy", "gzip", "deflate", "cookies"] }
+
+# 内嵌 SQLite（含 FTS5，零外部 DLL 依赖）
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# 音频播放（TTS 与零文件波形合成提示音）
+rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3"] }
+
+# 编码解码、正则、哈希、时间与工具
+base64 = "0.22"
+encoding_rs = "0.8"
+regex = "1"
+sha1 = "0.10"
+hex = "0.4"
+html-escape = "0.2"
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+tracing = "0.1"
+rand = "0.8"
+url = "2"
+indexmap = { version = "2", features = ["serde"] }

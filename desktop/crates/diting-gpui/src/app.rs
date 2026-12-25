@@ -1,0 +1,1378 @@
+//! 谛听 GPUI 主视图协调器：虚拟动态流、事件总线桥接、搜索、配图缓存、托盘与设置弹窗。
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use diting_core::crawler::images::image_cache_path;
+use diting_core::engine::sound::{play_sound_async, resolve_batch_sound};
+use diting_core::engine::{EngineEvent, MonitorEngine};
+use diting_core::models::{
+    AppConfig, AppConfigPatch, DesktopSettings, DesktopSettingsPatch, FocusItemPayload,
+    GroupConfig, ManageConfigReq, ManageUserAdd, ManageUserPatch, MarketPayload, MessageEntry,
+    SearchReq, StatusPayload, UserConfig, UserSource,
+};
+use diting_core::paths::DataPaths;
+use diting_core::ui_prefs::{
+    clamp_ui_zoom, load_ui_prefs, save_ui_prefs, UiPrefs, UI_ZOOM_STEP,
+};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+use crate::platform::tray::TrayManager;
+use crate::platform::{autostart, notify, window as win_platform, PlatformCommand};
+use crate::theme::{apply_kit_theme, apply_window_zoom, DitingPalette};
+use crate::ui::feed_card::{render_feed_row, FeedCardAction, FeedRow};
+use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
+use crate::ui::market_strip::render_market_strip;
+use crate::ui::settings_modal::{
+    render_settings_modal, SettingsAction, SettingsProps, SettingsTab,
+};
+use crate::ui::sidebar::{render_sidebar, SidebarAction, SidebarProps, UNGROUPED_KEY};
+use crate::ui::title_bar::{render_title_bar, TopBarAction, TopBarProps};
+use crate::utils::content::today_str;
+use crate::utils::stock::IncrementalStockDict;
+
+pub struct DitingApp {
+    engine: MonitorEngine,
+    paths: DataPaths,
+    tray: Option<TrayManager>,
+    cmd_tx: UnboundedSender<PlatformCommand>,
+
+    // 引擎快照数据
+    items: Vec<MessageEntry>,
+    has_more: bool,
+    older_busy: bool,
+    status: StatusPayload,
+    users: Vec<UserConfig>,
+    groups: Vec<GroupConfig>,
+    config: AppConfig,
+    desktop: DesktopSettings,
+    market: Option<MarketPayload>,
+
+    // 界面偏好（落盘 ui-prefs.json）
+    prefs: UiPrefs,
+    kind_off: HashSet<String>,
+    group_fold: HashSet<String>,
+
+    // 动态流派生缓存与虚拟列表状态
+    rows: Vec<FeedRow>,
+    user_counts: HashMap<String, usize>,
+    total_visible: usize,
+    list_state: ListState,
+    stock_dict: IncrementalStockDict,
+
+    // 交互态
+    expanded_keys: HashSet<String>,
+    new_keys: HashSet<String>,
+    focused_key: Option<String>,
+    unread_count: u32,
+    lightbox: Option<LightboxState>,
+    settings_open: bool,
+    settings_tab: SettingsTab,
+    add_source: UserSource,
+    probe_busy: bool,
+    settings_hint: Option<String>,
+    toast_banner: Option<String>,
+
+    // 搜索状态
+    search_input: Entity<InputState>,
+    add_uid_input: Entity<InputState>,
+    add_name_input: Entity<InputState>,
+    search_query: String,
+    search_results: Option<Vec<MessageEntry>>,
+    search_engine: Option<String>,
+    search_seq: u64,
+
+    // 按需图片下载去重集合
+    inflight_images: Arc<std::sync::Mutex<HashSet<String>>>,
+
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DitingApp {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        engine: MonitorEngine,
+        paths: DataPaths,
+        tray: Option<TrayManager>,
+        cmd_tx: UnboundedSender<PlatformCommand>,
+        cmd_rx: UnboundedReceiver<PlatformCommand>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let snap = engine.snapshot(300);
+        let mut prefs = load_ui_prefs(&paths.ui_prefs_path());
+        if prefs.ui_zoom == 100 && snap.desktop.ui_zoom != 100 {
+            prefs.ui_zoom = clamp_ui_zoom(snap.desktop.ui_zoom);
+        }
+
+        // 应用初始主题与缩放
+        apply_kit_theme(prefs.theme, window, cx);
+        apply_window_zoom(prefs.ui_zoom, window);
+
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索历史动态…"));
+        let add_uid_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("输入 UID 或主页/帖子链接"));
+        let add_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("昵称（可留空由探测自动填充）"));
+
+        let kind_off: HashSet<String> = prefs.filter.kind_off.iter().cloned().collect();
+        let group_fold: HashSet<String> = prefs.group_fold.iter().cloned().collect();
+
+        let mut stock_dict = IncrementalStockDict::new();
+        stock_dict.ingest(&snap.items);
+
+        let list_state = ListState::new(0, ListAlignment::Top, px(600.0));
+
+        // 订阅搜索框变更
+        let sub_search = cx.subscribe_in(
+            &search_input,
+            window,
+            |this, state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let q = state.read(cx).value().to_string();
+                    this.on_search_changed(q, cx);
+                }
+            },
+        );
+
+        let mut app = Self {
+            engine: engine.clone(),
+            paths,
+            tray,
+            cmd_tx,
+            items: snap.items,
+            has_more: snap.has_more,
+            older_busy: false,
+            status: snap.status,
+            users: snap.users,
+            groups: snap.groups,
+            config: snap.config,
+            desktop: snap.desktop,
+            market: snap.market,
+            prefs,
+            kind_off,
+            group_fold,
+            rows: Vec::new(),
+            user_counts: HashMap::new(),
+            total_visible: 0,
+            list_state,
+            stock_dict,
+            expanded_keys: HashSet::new(),
+            new_keys: HashSet::new(),
+            focused_key: None,
+            unread_count: 0,
+            lightbox: None,
+            settings_open: false,
+            settings_tab: SettingsTab::Users,
+            add_source: UserSource::Guba,
+            probe_busy: false,
+            settings_hint: None,
+            toast_banner: None,
+            search_input,
+            add_uid_input,
+            add_name_input,
+            search_query: String::new(),
+            search_results: None,
+            search_engine: None,
+            search_seq: 0,
+            inflight_images: Arc::new(std::sync::Mutex::new(HashSet::new())),
+            _subscriptions: vec![sub_search],
+        };
+
+        app.rebuild_rows();
+        app.spawn_engine_event_pump(cx);
+        app.spawn_platform_command_pump(cmd_rx, window, cx);
+        app
+    }
+
+    fn persist_prefs(&mut self) {
+        self.prefs.filter.kind_off = self.kind_off.iter().cloned().collect();
+        self.prefs.group_fold = self.group_fold.iter().cloned().collect();
+        if let Err(err) = save_ui_prefs(&self.paths.ui_prefs_path(), &self.prefs) {
+            tracing::warn!("保存 ui-prefs.json 失败: {err}");
+        }
+    }
+
+    fn show_banner(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        self.toast_banner = Some(msg.into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(2400))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.toast_banner = None;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn spawn_engine_event_pump(&self, cx: &mut Context<Self>) {
+        let mut rx = self.engine.subscribe();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let evt = cx
+                    .background_executor()
+                    .spawn({
+                        let mut rx_opt = None;
+                        std::mem::swap(&mut rx_opt, &mut Some(rx));
+                        async move {
+                            let mut r = rx_opt.unwrap();
+                            let res = r.recv().await;
+                            (r, res)
+                        }
+                    })
+                    .await;
+                rx = evt.0;
+                match evt.1 {
+                    Ok(ev) => {
+                        let ok = this.update(cx, |this, cx| {
+                            this.handle_engine_event(ev, cx);
+                        });
+                        if ok.is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn spawn_platform_command_pump(
+        &self,
+        mut cmd_rx: UnboundedReceiver<PlatformCommand>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let win_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            while let Some(cmd) = cmd_rx.recv().await {
+                let res = cx.update_window(win_handle, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.handle_platform_command(cmd, window, cx);
+                    });
+                });
+                if res.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn handle_engine_event(&mut self, ev: EngineEvent, cx: &mut Context<Self>) {
+        match ev {
+            EngineEvent::History(entries) => {
+                self.merge_entries(entries, false);
+                self.rebuild_rows();
+                cx.notify();
+            }
+            EngineEvent::New(entries) => {
+                if entries.is_empty() {
+                    return;
+                }
+                if let Some(sound_id) = resolve_batch_sound(&entries, &self.users, &self.desktop) {
+                    play_sound_async(&sound_id, self.desktop.sound_volume);
+                }
+                let keys: Vec<String> = entries.iter().map(|e| e.key.clone()).collect();
+                for k in &keys {
+                    self.new_keys.insert(k.clone());
+                }
+                self.unread_count = self.unread_count.saturating_add(entries.len() as u32);
+                if let Some(tray) = &self.tray {
+                    tray.update_status(self.status.running, self.unread_count);
+                }
+                self.merge_entries(entries, true);
+                self.rebuild_rows();
+                cx.notify();
+
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_secs(3))
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        for k in &keys {
+                            this.new_keys.remove(k);
+                        }
+                        this.rebuild_rows();
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            EngineEvent::Status(st) => {
+                self.status = st;
+                if let Some(tray) = &self.tray {
+                    tray.update_status(self.status.running, self.unread_count);
+                }
+                cx.notify();
+            }
+            EngineEvent::Market(m) => {
+                self.market = Some(m);
+                cx.notify();
+            }
+            EngineEvent::Config(cfg) => {
+                self.users = cfg.users;
+                self.groups = cfg.groups;
+                self.config = cfg.config;
+                self.rebuild_rows();
+                cx.notify();
+            }
+            EngineEvent::Cleared => {
+                self.items.clear();
+                self.unread_count = 0;
+                self.rebuild_rows();
+                cx.notify();
+            }
+            EngineEvent::DesktopChanged(d) => {
+                self.desktop = d;
+                if let Some(tray) = &self.tray {
+                    tray.update_checks(
+                        self.desktop.always_on_top,
+                        !self.desktop.sound_enabled,
+                        self.desktop.autostart,
+                    );
+                }
+                cx.notify();
+            }
+            EngineEvent::Toast { title, body, focus } => {
+                if self.desktop.notify_enabled {
+                    let _ = notify::send_toast(&title, &body, focus, self.cmd_tx.clone());
+                }
+            }
+            EngineEvent::MySync(_) => {}
+        }
+    }
+
+    fn handle_platform_command(
+        &mut self,
+        cmd: PlatformCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match cmd {
+            PlatformCommand::ShowWindow => {
+                win_platform::bring_to_front();
+                window.activate_window();
+                self.unread_count = 0;
+                if let Some(tray) = &self.tray {
+                    tray.update_status(self.status.running, 0);
+                }
+                cx.notify();
+            }
+            PlatformCommand::ToggleRunning => {
+                self.toggle_running(cx);
+            }
+            PlatformCommand::ToggleAlwaysOnTop => {
+                self.toggle_always_on_top(cx);
+            }
+            PlatformCommand::ToggleMute => {
+                self.toggle_sound(cx);
+            }
+            PlatformCommand::ToggleAutostart => {
+                self.toggle_autostart(cx);
+            }
+            PlatformCommand::TestToast => {
+                self.engine.test_toast();
+                self.show_banner("已发送测试通知", cx);
+            }
+            PlatformCommand::FocusItem(payload) => {
+                self.focus_item(payload, cx);
+            }
+            PlatformCommand::Quit => {
+                self.persist_prefs();
+                self.engine.shutdown();
+                cx.quit();
+            }
+        }
+    }
+
+    fn merge_entries(&mut self, incoming: Vec<MessageEntry>, _is_new: bool) {
+        self.stock_dict.ingest(&incoming);
+        let mut seen: HashSet<String> = self.items.iter().map(|i| i.key.clone()).collect();
+        for it in incoming {
+            if seen.insert(it.key.clone()) {
+                self.items.push(it);
+            }
+        }
+        self.items
+            .sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.key.cmp(&a.key)));
+    }
+
+    fn focus_item(&mut self, payload: FocusItemPayload, cx: &mut Context<Self>) {
+        // 清除筛选以便定位到目标动态
+        self.prefs.filter.user = None;
+        self.prefs.filter.group = None;
+        self.kind_off.clear();
+        self.search_results = None;
+        self.search_query.clear();
+
+        if !self.items.iter().any(|i| i.key == payload.key) {
+            if let Ok(Some(entry)) = self.engine.get_item_by_key(&payload.key) {
+                self.merge_entries(vec![entry], false);
+            }
+        }
+        self.expanded_keys.insert(payload.key.clone());
+        self.focused_key = Some(payload.key.clone());
+        self.rebuild_rows();
+
+        if let Some(idx) = self.rows.iter().position(|r| {
+            matches!(r, FeedRow::Item { entry, .. } if entry.key == payload.key)
+        }) {
+            self.list_state.scroll_to_reveal_item(idx);
+        }
+        cx.notify();
+
+        let key_clear = payload.key;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(3))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.focused_key.as_deref() == Some(key_clear.as_str()) {
+                    this.focused_key = None;
+                    this.rebuild_rows();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn on_search_changed(&mut self, query: String, cx: &mut Context<Self>) {
+        self.search_query = query.clone();
+        self.search_seq = self.search_seq.wrapping_add(1);
+        let seq = self.search_seq;
+        let trimmed = query.trim().to_string();
+
+        if trimmed.is_empty() {
+            self.search_results = None;
+            self.search_engine = None;
+            self.rebuild_rows();
+            cx.notify();
+            return;
+        }
+
+        let engine = self.engine.clone();
+        let user_filter = self.prefs.filter.user.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            let req = SearchReq {
+                query: trimmed,
+                limit: Some(300),
+                user: user_filter,
+                date_from: None,
+                date_to: None,
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move { engine.search_messages(req) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.search_seq != seq {
+                    return;
+                }
+                match res {
+                    Ok(resp) => {
+                        this.stock_dict.ingest(&resp.items);
+                        this.search_results = Some(resp.items);
+                        this.search_engine = Some(resp.engine);
+                        this.rebuild_rows();
+                        cx.notify();
+                    }
+                    Err(err) => {
+                        this.show_banner(format!("搜索失败：{err}"), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn rebuild_rows(&mut self) {
+        let mut user_color_map: HashMap<&str, Option<String>> = HashMap::new();
+        let mut group_of_user: HashMap<&str, &str> = HashMap::new();
+        let mut hidden_users: HashSet<&str> = HashSet::new();
+
+        for u in &self.users {
+            user_color_map.insert(u.name.as_str(), u.color.clone());
+            if let Some(g) = &u.group {
+                group_of_user.insert(u.name.as_str(), g.as_str());
+            }
+            if u.hidden {
+                hidden_users.insert(u.name.as_str());
+            }
+        }
+
+        let source_items: &[MessageEntry] = self
+            .search_results
+            .as_deref()
+            .unwrap_or(&self.items);
+
+        // 统计各用户计数（仅受类型过滤影响，供侧栏展示）
+        self.user_counts.clear();
+        self.total_visible = 0;
+        for it in source_items {
+            if self.kind_off.contains(&it.kind) {
+                continue;
+            }
+            *self.user_counts.entry(it.name.clone()).or_insert(0) += 1;
+            if !hidden_users.contains(it.name.as_str()) {
+                self.total_visible += 1;
+            }
+        }
+
+        // 过滤当前动态流
+        let filtered: Vec<&MessageEntry> = source_items
+            .iter()
+            .filter(|it| {
+                if let Some(ref u) = self.prefs.filter.user {
+                    if it.name != *u {
+                        return false;
+                    }
+                } else if hidden_users.contains(it.name.as_str()) {
+                    return false;
+                }
+                if let Some(ref g) = self.prefs.filter.group {
+                    let ug = group_of_user.get(it.name.as_str()).copied().unwrap_or("");
+                    if g == UNGROUPED_KEY {
+                        if !ug.is_empty() && self.groups.iter().any(|cfg| cfg.name == ug) {
+                            return false;
+                        }
+                    } else if ug != g.as_str() {
+                        return false;
+                    }
+                }
+                !self.kind_off.contains(&it.kind)
+            })
+            .collect();
+
+        // 按日期分组构建扁平行
+        let mut date_groups: Vec<(String, Vec<&MessageEntry>)> = Vec::new();
+        for it in filtered {
+            let date = if it.time.len() >= 10 {
+                it.time[..10].to_string()
+            } else {
+                "未知日期".to_string()
+            };
+            if let Some(last) = date_groups.last_mut() {
+                if last.0 == date {
+                    last.1.push(it);
+                    continue;
+                }
+            }
+            date_groups.push((date, vec![it]));
+        }
+
+        let today = today_str();
+        let mut rows = Vec::with_capacity(source_items.len() + date_groups.len() + 2);
+        let mut divider_placed = false;
+
+        for (date, entries) in date_groups {
+            let default_collapsed = false;
+            let collapsed = self
+                .prefs
+                .collapsed_dates
+                .get(&date)
+                .copied()
+                .unwrap_or(default_collapsed && date != today);
+
+            rows.push(FeedRow::DateHeader {
+                date: date.clone(),
+                count: entries.len(),
+                collapsed,
+            });
+
+            if !collapsed {
+                for entry in entries {
+                    if !divider_placed
+                        && self.prefs.last_seen_key.as_deref() == Some(entry.key.as_str())
+                    {
+                        divider_placed = true;
+                        rows.push(FeedRow::UnreadDivider {
+                            time_label: self.prefs.divider_time.clone().unwrap_or_default(),
+                        });
+                    }
+                    let expanded = self.prefs.default_expanded
+                        || self.expanded_keys.contains(&entry.key);
+                    rows.push(FeedRow::Item {
+                        entry: entry.clone(),
+                        user_color: user_color_map
+                            .get(entry.name.as_str())
+                            .cloned()
+                            .flatten(),
+                        is_new: self.new_keys.contains(&entry.key),
+                        is_focused: self.focused_key.as_deref() == Some(entry.key.as_str()),
+                        expanded,
+                    });
+                }
+            }
+        }
+
+        if self.search_results.is_none() && !self.items.is_empty() {
+            rows.push(FeedRow::LoadMore {
+                busy: self.older_busy,
+                has_more: self.has_more,
+            });
+        }
+
+        // 记录最新一条为下次未读断点参考（首次初始化时若无记录则记最新一条）
+        if self.prefs.last_seen_key.is_none() {
+            if let Some(first) = self.items.first() {
+                self.prefs.last_seen_key = Some(first.key.clone());
+            }
+        }
+
+        self.rows = rows;
+        self.list_state.reset(self.rows.len());
+    }
+
+    fn resolve_or_schedule_image(
+        &self,
+        url: &str,
+        this_weak: WeakEntity<Self>,
+        cx: &App,
+    ) -> Option<PathBuf> {
+        let local = image_cache_path(&self.paths.images_dir(), url);
+        if local.is_file() {
+            return Some(local);
+        }
+        let mut guard = self.inflight_images.lock().ok()?;
+        if !guard.insert(url.to_string()) {
+            return None;
+        }
+        drop(guard);
+
+        let engine = self.engine.clone();
+        let url_owned = url.to_string();
+        let inflight = Arc::clone(&self.inflight_images);
+        cx.spawn(async move |cx| {
+            let url_bg = url_owned.clone();
+            let fetched = cx
+                .background_executor()
+                .spawn(async move {
+                    diting_core::runtime::tokio_handle()
+                        .block_on(engine.fetch_protocol_image(&url_bg))
+                        .is_ok()
+                })
+                .await;
+            if let Ok(mut g) = inflight.lock() {
+                g.remove(&url_owned);
+            }
+            if fetched {
+                let _ = this_weak.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+        None
+    }
+
+    fn toggle_running(&mut self, cx: &mut Context<Self>) {
+        if self.status.running {
+            self.engine.stop();
+        } else if let Err(err) = self.engine.start() {
+            self.show_banner(format!("启动监控失败：{err}"), cx);
+        }
+    }
+
+    fn toggle_always_on_top(&mut self, cx: &mut Context<Self>) {
+        let next = !self.desktop.always_on_top;
+        win_platform::set_always_on_top(next);
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            always_on_top: Some(next),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn toggle_sound(&mut self, cx: &mut Context<Self>) {
+        let next = !self.desktop.sound_enabled;
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            sound_enabled: Some(next),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        let next = !self.desktop.autostart;
+        match autostart::set_enabled(next) {
+            Ok(()) => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    autostart: Some(next),
+                    ..Default::default()
+                });
+            }
+            Err(err) => self.show_banner(err, cx),
+        }
+        cx.notify();
+    }
+
+    fn set_zoom(&mut self, next_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = clamp_ui_zoom(next_pct);
+        self.prefs.ui_zoom = clamped;
+        apply_window_zoom(clamped, window);
+        self.persist_prefs();
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            ui_zoom: Some(clamped),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn load_older(&mut self, cx: &mut Context<Self>) {
+        if self.older_busy || !self.has_more {
+            return;
+        }
+        let (before, before_key) = match self.items.last() {
+            Some(last) => (last.time.clone(), last.key.clone()),
+            None => return,
+        };
+        self.older_busy = true;
+        self.rebuild_rows();
+        cx.notify();
+
+        let engine = self.engine.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { engine.load_older(&before, Some(&before_key), 200) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.older_busy = false;
+                match res {
+                    Ok(resp) => {
+                        this.has_more = resp.has_more;
+                        this.merge_entries(resp.items, false);
+                    }
+                    Err(err) => this.show_banner(format!("加载历史失败：{err}"), cx),
+                }
+                this.rebuild_rows();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn handle_top_action(
+        &mut self,
+        action: TopBarAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            TopBarAction::ToggleRunning => self.toggle_running(cx),
+            TopBarAction::ToggleKind(k) => {
+                if !self.kind_off.remove(&k) {
+                    self.kind_off.insert(k);
+                }
+                self.persist_prefs();
+                self.rebuild_rows();
+                cx.notify();
+            }
+            TopBarAction::ClearSearch => {
+                self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
+                self.search_query.clear();
+                self.search_results = None;
+                self.search_engine = None;
+                self.rebuild_rows();
+                cx.notify();
+            }
+            TopBarAction::ToggleMarket => {
+                self.prefs.show_market = !self.prefs.show_market;
+                self.persist_prefs();
+                cx.notify();
+            }
+            TopBarAction::ToggleSound => self.toggle_sound(cx),
+            TopBarAction::ToggleDense => {
+                self.prefs.dense = !self.prefs.dense;
+                self.persist_prefs();
+                cx.notify();
+            }
+            TopBarAction::CycleTheme => {
+                self.prefs.theme = self.prefs.theme.next();
+                apply_kit_theme(self.prefs.theme, window, cx);
+                self.persist_prefs();
+                cx.notify();
+            }
+            TopBarAction::ZoomOut => {
+                self.set_zoom(self.prefs.ui_zoom.saturating_sub(UI_ZOOM_STEP), window, cx);
+            }
+            TopBarAction::ZoomReset => self.set_zoom(100, window, cx),
+            TopBarAction::ZoomIn => {
+                self.set_zoom(self.prefs.ui_zoom.saturating_add(UI_ZOOM_STEP), window, cx);
+            }
+            TopBarAction::ToggleAlwaysOnTop => self.toggle_always_on_top(cx),
+            TopBarAction::OpenSettings => {
+                self.settings_open = true;
+                self.settings_hint = None;
+                cx.notify();
+            }
+        }
+    }
+
+    fn handle_sidebar_action(&mut self, action: SidebarAction, cx: &mut Context<Self>) {
+        match action {
+            SidebarAction::SelectAll => {
+                self.prefs.filter.user = None;
+                self.prefs.filter.group = None;
+            }
+            SidebarAction::SelectGroup(g) => {
+                self.prefs.filter.user = None;
+                self.prefs.filter.group = Some(g);
+            }
+            SidebarAction::SelectUser(u) => {
+                self.prefs.filter.user = Some(u);
+                self.prefs.filter.group = None;
+            }
+            SidebarAction::ToggleGroupFold(g) => {
+                if !self.group_fold.remove(&g) {
+                    self.group_fold.insert(g);
+                }
+            }
+            SidebarAction::ToggleRail => {
+                self.prefs.rail = !self.prefs.rail;
+            }
+        }
+        self.persist_prefs();
+        self.rebuild_rows();
+        cx.notify();
+    }
+
+    fn handle_feed_action(&mut self, action: FeedCardAction, cx: &mut Context<Self>) {
+        match action {
+            FeedCardAction::ToggleDate(d) => {
+                let cur = self.prefs.collapsed_dates.get(&d).copied().unwrap_or(false);
+                self.prefs.collapsed_dates.insert(d, !cur);
+                self.persist_prefs();
+                self.rebuild_rows();
+                cx.notify();
+            }
+            FeedCardAction::ToggleExpand(k) => {
+                if !self.expanded_keys.remove(&k) {
+                    self.expanded_keys.insert(k);
+                }
+                self.rebuild_rows();
+                cx.notify();
+            }
+            FeedCardAction::CopyText(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.show_banner("已复制到剪贴板", cx);
+            }
+            FeedCardAction::OpenLink(url) => {
+                if let Err(err) = open::that(&url) {
+                    self.show_banner(format!("打开链接失败：{err}"), cx);
+                }
+            }
+            FeedCardAction::OpenLightbox(urls, idx) => {
+                self.lightbox = LightboxState::open(urls, idx);
+                cx.notify();
+            }
+            FeedCardAction::LoadOlder => self.load_older(cx),
+        }
+    }
+
+    fn handle_lightbox_action(&mut self, action: LightboxAction, cx: &mut Context<Self>) {
+        match action {
+            LightboxAction::Close => self.lightbox = None,
+            LightboxAction::Prev => {
+                if let Some(lb) = &mut self.lightbox {
+                    lb.prev();
+                }
+            }
+            LightboxAction::Next => {
+                if let Some(lb) = &mut self.lightbox {
+                    lb.next();
+                }
+            }
+            LightboxAction::ZoomIn => {
+                if let Some(lb) = &mut self.lightbox {
+                    lb.zoom_in();
+                }
+            }
+            LightboxAction::ZoomOut => {
+                if let Some(lb) = &mut self.lightbox {
+                    lb.zoom_out();
+                }
+            }
+            LightboxAction::ZoomReset => {
+                if let Some(lb) = &mut self.lightbox {
+                    lb.zoom_reset();
+                }
+            }
+            LightboxAction::OpenLocalFile(path) => {
+                let _ = open::that(path);
+            }
+        }
+        cx.notify();
+    }
+
+    fn handle_settings_action(
+        &mut self,
+        action: SettingsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            SettingsAction::Close => {
+                self.settings_open = false;
+                cx.notify();
+            }
+            SettingsAction::SwitchTab(tab) => {
+                self.settings_tab = tab;
+                cx.notify();
+            }
+            SettingsAction::SetAddSource(src) => {
+                self.add_source = src;
+                cx.notify();
+            }
+            SettingsAction::ProbeNewUser => {
+                let uid_raw = self.add_uid_input.read(cx).value().trim().to_string();
+                if uid_raw.is_empty() {
+                    self.settings_hint = Some("请先输入 UID 或用户链接".to_string());
+                    cx.notify();
+                    return;
+                }
+                self.probe_busy = true;
+                self.settings_hint = Some("正在探测用户昵称…".to_string());
+                cx.notify();
+
+                let engine = self.engine.clone();
+                let src = self.add_source;
+                let win_handle = window.window_handle();
+                cx.spawn(async move |this, cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            diting_core::runtime::tokio_handle()
+                                .block_on(engine.probe_user(&uid_raw, src))
+                        })
+                        .await;
+                    let _ = cx.update_window(win_handle, |_, window, cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.probe_busy = false;
+                            match res {
+                                Ok(resp) => {
+                                    this.add_uid_input.update(cx, |s, cx| {
+                                        s.set_value(resp.uid.clone(), window, cx)
+                                    });
+                                    this.add_name_input.update(cx, |s, cx| {
+                                        s.set_value(resp.name.clone(), window, cx)
+                                    });
+                                    this.settings_hint =
+                                        Some(format!("探测成功：{} ({})", resp.name, resp.uid));
+                                }
+                                Err(err) => {
+                                    this.settings_hint = Some(format!("探测失败：{err}"));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    });
+                })
+                .detach();
+            }
+            SettingsAction::AddUser => {
+                let uid = self.add_uid_input.read(cx).value().trim().to_string();
+                let name = self.add_name_input.read(cx).value().trim().to_string();
+                if uid.is_empty() {
+                    self.settings_hint = Some("UID 不能为空".to_string());
+                    cx.notify();
+                    return;
+                }
+                let req = ManageConfigReq {
+                    action: "add".to_string(),
+                    user: Some(ManageUserAdd {
+                        uid: uid.clone(),
+                        name: if name.is_empty() { None } else { Some(name) },
+                        source: Some(self.add_source),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                };
+                match self.engine.manage_config(req) {
+                    Ok(_) => {
+                        self.add_uid_input.update(cx, |s, cx| s.set_value("", window, cx));
+                        self.add_name_input.update(cx, |s, cx| s.set_value("", window, cx));
+                        self.settings_hint = Some(format!("已添加监控用户：{uid}"));
+                    }
+                    Err(err) => self.settings_hint = Some(format!("添加失败：{err}")),
+                }
+                cx.notify();
+            }
+            SettingsAction::ToggleUserMute(source, uid, val) => {
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        mute: Some(val),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::ToggleUserHidden(source, uid, val) => {
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        hidden: Some(val),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::ToggleUserAppends(source, uid, val) => {
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        check_appends: Some(val),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::CycleUserPriority(source, uid, prio) => {
+                self.patch_user(
+                    ManageUserPatch {
+                        uid,
+                        source: Some(source),
+                        priority: Some(prio),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SettingsAction::DeleteUser(source, uid) => {
+                let req = ManageConfigReq {
+                    action: "delete".to_string(),
+                    uid: Some(uid),
+                    source: Some(source),
+                    ..Default::default()
+                };
+                if let Err(err) = self.engine.manage_config(req) {
+                    self.settings_hint = Some(format!("删除失败：{err}"));
+                }
+                cx.notify();
+            }
+            SettingsAction::AdjustPollInterval(delta) => {
+                let next = (self.config.poll_interval_seconds as i64 + delta).clamp(15, 600) as u64;
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        poll_interval_seconds: Some(next),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::ToggleMonitorPosts => {
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        monitor_posts: Some(!self.config.monitor_posts),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::ToggleMonitorReplies => {
+                let _ = self.engine.manage_config(ManageConfigReq {
+                    action: "update_all".to_string(),
+                    config: Some(AppConfigPatch {
+                        monitor_replies: Some(!self.config.monitor_replies),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::ToggleNotify => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    notify_enabled: Some(!self.desktop.notify_enabled),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::ToggleSound => self.toggle_sound(cx),
+            SettingsAction::SelectDefaultSound(sid) => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    default_sound: Some(sid),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::PreviewSound(sid) => {
+                play_sound_async(&sid, self.desktop.sound_volume);
+            }
+            SettingsAction::ToggleAlwaysOnTop => self.toggle_always_on_top(cx),
+            SettingsAction::ToggleCloseToTray => {
+                let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+                    close_to_tray: Some(!self.desktop.close_to_tray),
+                    ..Default::default()
+                });
+                cx.notify();
+            }
+            SettingsAction::ToggleAutostart => self.toggle_autostart(cx),
+            SettingsAction::TestToast => {
+                self.engine.test_toast();
+                self.settings_hint = Some("已发送测试系统通知".to_string());
+                cx.notify();
+            }
+            SettingsAction::TestTts => {
+                let engine = self.engine.clone();
+                self.settings_hint = Some("正在测试语音播报…".to_string());
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            diting_core::runtime::tokio_handle().block_on(engine.test_tts(
+                                Some("谛听桌面端语音播报测试正常".to_string()),
+                                None,
+                                None,
+                                None,
+                                None,
+                                None,
+                            ))
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.settings_hint = Some(match res {
+                            Ok(()) => "语音播报测试已发送".to_string(),
+                            Err(e) => format!("语音播报失败：{e}"),
+                        });
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn patch_user(&mut self, patch: ManageUserPatch, cx: &mut Context<Self>) {
+        let req = ManageConfigReq {
+            action: "update_all".to_string(),
+            users: Some(vec![patch]),
+            ..Default::default()
+        };
+        if let Err(err) = self.engine.manage_config(req) {
+            self.settings_hint = Some(format!("保存用户配置失败：{err}"));
+        }
+        cx.notify();
+    }
+}
+
+impl Render for DitingApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = DitingPalette::for_mode(self.prefs.theme, window);
+        let entity = cx.entity().clone();
+
+        // 顶部融合标题栏
+        let search_info = self.search_results.as_ref().map(|r| {
+            let eng = self.search_engine.as_deref().unwrap_or("");
+            format!("{} 条 ({eng})", r.len())
+        });
+        let e_top = entity.clone();
+        let title_bar = render_title_bar(
+            TopBarProps {
+                status: &self.status,
+                search_input: &self.search_input,
+                search_active: !self.search_query.trim().is_empty(),
+                search_info,
+                kind_off: &self.kind_off,
+                show_market: self.prefs.show_market,
+                sound_enabled: self.desktop.sound_enabled,
+                dense: self.prefs.dense,
+                theme_mode: self.prefs.theme,
+                ui_zoom: self.prefs.ui_zoom,
+                always_on_top: self.desktop.always_on_top,
+                palette: &palette,
+            },
+            move |action, window, cx| {
+                e_top.update(cx, |this, cx| this.handle_top_action(action, window, cx));
+            },
+        );
+
+        // 左侧边栏
+        let e_side = entity.clone();
+        let sidebar = render_sidebar(
+            SidebarProps {
+                rail: self.prefs.rail,
+                users: &self.users,
+                groups: &self.groups,
+                filter: &self.prefs.filter,
+                group_fold: &self.group_fold,
+                user_counts: &self.user_counts,
+                total_visible: self.total_visible,
+                palette: &palette,
+            },
+            move |action, _window, cx| {
+                e_side.update(cx, |this, cx| this.handle_sidebar_action(action, cx));
+            },
+        );
+
+        // 虚拟滚动动态流
+        let e_feed = entity.clone();
+        let feed_area: AnyElement = if self.rows.is_empty() {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .text_color(palette.ink_3)
+                .child(if self.search_results.is_some() {
+                    "没有匹配的动态"
+                } else {
+                    "暂无动态"
+                })
+                .into_any_element()
+        } else {
+            list(self.list_state.clone(), move |ix, window, cx| {
+                let p_row = DitingPalette::for_mode(e_feed.read(cx).prefs.theme, window);
+                let row_opt = e_feed.read(cx).rows.get(ix).cloned();
+                let Some(row) = row_opt else {
+                    return div().into_any_element();
+                };
+                let dense = e_feed.read(cx).prefs.dense;
+                let kw = e_feed.read(cx).search_query.clone();
+                let e_img = e_feed.clone();
+                let e_act = e_feed.clone();
+
+                let view_ref = e_feed.read(cx);
+                let weak = e_img.downgrade();
+                render_feed_row(
+                    &row,
+                    dense,
+                    &kw,
+                    &view_ref.stock_dict,
+                    &|url| e_img.read(cx).resolve_or_schedule_image(url, weak.clone(), cx),
+                    &p_row,
+                    move |action, _w, cx| {
+                        e_act.update(cx, |this, cx| this.handle_feed_action(action, cx));
+                    },
+                )
+            })
+            .flex_1()
+            .w_full()
+            .h_full()
+            .into_any_element()
+        };
+
+        // 主界面容器 + 键盘事件（Esc / 灯箱左右键）
+        let e_key = entity.clone();
+        let mut root = div()
+            .relative()
+            .v_flex()
+            .size_full()
+            .bg(palette.bg)
+            .text_color(palette.ink)
+            .on_key_down(move |ev, _window, cx| {
+                let key = ev.keystroke.key.as_str();
+                e_key.update(cx, |this, cx| {
+                    if key == "escape" {
+                        if this.lightbox.is_some() {
+                            this.lightbox = None;
+                            cx.notify();
+                        } else if this.settings_open {
+                            this.settings_open = false;
+                            cx.notify();
+                        }
+                    } else if this.lightbox.is_some() {
+                        if key == "left" {
+                            if let Some(lb) = &mut this.lightbox {
+                                lb.prev();
+                                cx.notify();
+                            }
+                        } else if key == "right" {
+                            if let Some(lb) = &mut this.lightbox {
+                                lb.next();
+                                cx.notify();
+                            }
+                        }
+                    }
+                });
+            })
+            .child(title_bar)
+            .when(self.prefs.show_market, |el| {
+                el.child(render_market_strip(self.market.as_ref(), &palette))
+            })
+            .child(
+                h_flex()
+                    .flex_1()
+                    .w_full()
+                    .min_h_0()
+                    .child(sidebar)
+                    .child(v_flex().flex_1().h_full().min_w_0().child(feed_area)),
+            );
+
+        // 底部轻提示横幅
+        if let Some(msg) = &self.toast_banner {
+            root = root.child(
+                div()
+                    .absolute()
+                    .bottom_4()
+                    .right_4()
+                    .px_3()
+                    .py_1p5()
+                    .rounded_md()
+                    .bg(palette.ink)
+                    .text_color(palette.card)
+                    .text_xs()
+                    .child(msg.clone()),
+            );
+        }
+
+        // 设置弹窗遮罩
+        if self.settings_open {
+            let e_set = entity.clone();
+            root = root.child(render_settings_modal(
+                SettingsProps {
+                    tab: self.settings_tab,
+                    users: &self.users,
+                    config: &self.config,
+                    desktop: &self.desktop,
+                    add_uid_input: &self.add_uid_input,
+                    add_name_input: &self.add_name_input,
+                    add_source: self.add_source,
+                    probe_busy: self.probe_busy,
+                    status_hint: self.settings_hint.as_deref(),
+                    palette: &palette,
+                },
+                move |action, window, cx| {
+                    e_set.update(cx, |this, cx| this.handle_settings_action(action, window, cx));
+                },
+            ));
+        }
+
+        // 全屏图片灯箱遮罩
+        if let Some(lb) = &self.lightbox {
+            let weak = entity.downgrade();
+            let local_path = lb
+                .current_url()
+                .and_then(|u| self.resolve_or_schedule_image(u, weak.clone(), cx));
+            let e_lb = entity.clone();
+            root = root.child(render_lightbox(lb, local_path, move |action, _w, cx| {
+                e_lb.update(cx, |this, cx| this.handle_lightbox_action(action, cx));
+            }));
+        }
+
+        root
+    }
+}
