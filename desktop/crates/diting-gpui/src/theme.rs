@@ -147,7 +147,7 @@ impl DitingPalette {
     }
 }
 
-/// 将用户主题模式同步到 `gpui-component` 全局 `Theme`。
+/// 将用户主题模式同步到 `gpui-component` 全局 `Theme`（含股市红链接色）。
 pub fn apply_kit_theme(mode: DitingThemeMode, window: &mut Window, cx: &mut App) {
     let dark = match mode {
         DitingThemeMode::Dark => true,
@@ -163,13 +163,41 @@ pub fn apply_kit_theme(mode: DitingThemeMode, window: &mut Window, cx: &mut App)
         KitThemeMode::Light
     };
     Theme::change(kit_mode, Some(window), cx);
+    let palette = if dark {
+        DitingPalette::dark()
+    } else {
+        DitingPalette::light()
+    };
+    let theme = Theme::global_mut(cx);
+    theme.link = palette.stock_red;
+    theme.link_hover = palette.stock_red.opacity(0.78);
+
+    // 同步安装 TextView 默认样式，确保所有 Markdown 股票链接与搜索关键词醒目高亮
+    let tv_style = gpui_kit::base::TextViewStyle::default()
+        .with_foreground(palette.ink)
+        .with_muted_foreground(palette.ink_2)
+        .with_link(palette.stock_red)
+        .with_link_hover(palette.stock_red.opacity(0.78))
+        .with_selection(palette.sel)
+        .with_border(palette.line)
+        .with_inline_code(HighlightStyle {
+            background_color: Some(palette.warn_soft),
+            ..Default::default()
+        })
+        .with_dark(dark);
+    gpui_kit::base::TextViewDefaults::new()
+        .with_style(tv_style)
+        .with_inherit_text_color(true)
+        .install(cx);
 }
 
-/// 根据缩放百分比（75–150）更新窗口 `rem_size`，实现整界面无损矢量缩放。
-pub fn apply_window_zoom(zoom_pct: u16, window: &mut Window) {
-    let clamped = zoom_pct.clamp(75, 150) as f32;
-    let base_rem = 16.0 * (clamped / 100.0);
-    window.set_rem_size(px(base_rem));
+/// 根据缩放百分比（75–150）更新窗口 `rem_size` 与全局组件 `font_size`，实现整界面无损等比缩放。
+pub fn apply_window_zoom(zoom_pct: u16, window: &mut Window, cx: &mut App) {
+    let scale = zoom_pct.clamp(75, 150) as f32 / 100.0;
+    window.set_rem_size(px(16.0 * scale));
+    let theme = Theme::global_mut(cx);
+    theme.font_size = px(14.0 * scale);
+    window.refresh();
 }
 
 /// 解析 `#RRGGBB` 十六进制颜色字符串。

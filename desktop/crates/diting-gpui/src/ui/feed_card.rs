@@ -65,6 +65,7 @@ fn truncate_chars(s: &str, max_chars: usize) -> (String, bool) {
 pub fn render_feed_row(
     row: &FeedRow,
     dense: bool,
+    zoom_pct: u16,
     keyword: &str,
     stock_dict: &IncrementalStockDict,
     resolve_image: &impl Fn(&str) -> Option<PathBuf>,
@@ -195,6 +196,7 @@ pub fn render_feed_row(
             *is_focused,
             *expanded,
             dense,
+            zoom_pct,
             keyword,
             stock_dict,
             resolve_image,
@@ -212,12 +214,16 @@ fn render_item_card(
     is_focused: bool,
     expanded: bool,
     dense: bool,
+    zoom_pct: u16,
     keyword: &str,
     stock_dict: &IncrementalStockDict,
     resolve_image: &impl Fn(&str) -> Option<PathBuf>,
     p: &DitingPalette,
     on_action: impl Fn(FeedCardAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
+    let scale = zoom_pct.clamp(75, 150) as f32 / 100.0;
+    let body_px = px(14.0 * scale);
+    let sub_px = px(12.0 * scale);
     let (k_fg, k_bg) = p.kind_colors(&entry.kind);
     let accent_color = user_color
         .and_then(crate::theme::parse_hex_color)
@@ -246,10 +252,10 @@ fn render_item_card(
     let link = entry.link.clone();
     let on_link = on_action.clone();
 
-    let pad_y = if dense { px(8.0) } else { px(12.0) };
-    let pad_x = if dense { px(12.0) } else { px(14.0) };
+    let pad_y = px((if dense { 8.0 } else { 12.0 }) * scale);
+    let pad_x = px((if dense { 12.0 } else { 14.0 }) * scale);
 
-    // 卡片头部：用户色点 + 昵称 + 类型徽章 + 股吧标的 + 时间 + 快捷操作
+    // 卡片头部：用户昵称 + 类型徽章 + 股吧标的 + 时间 + 快捷操作
     let header = h_flex()
         .w_full()
         .items_center()
@@ -262,15 +268,7 @@ fn render_item_card(
                 .overflow_x_hidden()
                 .child(
                     div()
-                        .w(px(7.0))
-                        .h(px(7.0))
-                        .rounded_full()
-                        .flex_shrink_0()
-                        .bg(accent_color),
-                )
-                .child(
-                    div()
-                        .text_sm()
+                        .text_size(body_px)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(accent_color)
                         .child(entry.name.clone()),
@@ -281,7 +279,7 @@ fn render_item_card(
                         .py_0p5()
                         .rounded_sm()
                         .bg(k_bg)
-                        .text_xs()
+                        .text_size(sub_px)
                         .text_color(k_fg)
                         .child(entry.kind.clone()),
                 )
@@ -292,7 +290,7 @@ fn render_item_card(
                             .py_0p5()
                             .rounded_sm()
                             .bg(p.hover)
-                            .text_xs()
+                            .text_size(sub_px)
                             .text_color(p.ink_2)
                             .child(entry.bar.clone()),
                     )
@@ -309,7 +307,7 @@ fn render_item_card(
                         .px_1p5()
                         .py_0p5()
                         .rounded_sm()
-                        .text_xs()
+                        .text_size(sub_px)
                         .text_color(p.ink_3)
                         .cursor_pointer()
                         .hover(|s| s.bg(p.hover).text_color(p.ink))
@@ -326,7 +324,7 @@ fn render_item_card(
                             .px_1p5()
                             .py_0p5()
                             .rounded_sm()
-                            .text_xs()
+                            .text_size(sub_px)
                             .text_color(p.ink_3)
                             .cursor_pointer()
                             .hover(|s| s.bg(p.hover).text_color(p.accent))
@@ -339,47 +337,68 @@ fn render_item_card(
                 .child(
                     div()
                         .font_family("JetBrains Mono")
-                        .text_xs()
+                        .text_size(sub_px)
                         .text_color(p.ink_3)
                         .child(format_time_hm(&entry.time).to_string()),
                 ),
         );
 
-    let mut card = v_flex()
-        .w_full()
+    let mut card_body = v_flex()
+        .flex_1()
         .min_w_0()
         .overflow_x_hidden()
         .px(pad_x)
         .py(pad_y)
         .gap_1p5()
-        .rounded_lg()
-        .bg(card_bg)
-        .border_1()
-        .border_color(if is_focused { p.accent } else { p.line })
         .child(header);
 
-    // 上下文行（如：评论《标题》 / 转发自 xxx）
+    // 上下文行（如：评论《标题》 / 转发自 xxx），标题同步走股票红字高亮
     if let Some(ctx) = split.ctx {
-        card = card.child(
+        let title_md = if ctx.title.is_empty() {
+            String::new()
+        } else {
+            stock_dict.to_rich_markdown(&format!("《{}》", ctx.title), keyword)
+        };
+        card_body = card_body.child(
             h_flex()
+                .w_full()
+                .min_w_0()
                 .gap_1p5()
                 .items_baseline()
-                .text_xs()
+                .text_size(sub_px)
                 .text_color(p.ink_3)
-                .child(div().font_weight(FontWeight::MEDIUM).child(ctx.label))
-                .when(!ctx.title.is_empty(), |el| {
-                    el.child(div().text_color(p.ink_2).child(format!("《{}》", ctx.title)))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(ctx.label),
+                )
+                .when(!title_md.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(sub_px)
+                            .text_color(p.ink_2)
+                            .child(
+                                TextView::markdown(
+                                    SharedString::from(format!("ctx-{}", entry.key)),
+                                    title_md,
+                                )
+                                .selectable(true),
+                            ),
+                    )
                 }),
         );
     }
 
     // 主正文（支持划词复制 + 股票高亮链接 + 搜索词高亮）
     if !body_md.is_empty() {
-        card = card.child(
+        card_body = card_body.child(
             div()
                 .w_full()
                 .min_w_0()
-                .text_sm()
+                .text_size(body_px)
                 .text_color(p.ink)
                 .child(
                     TextView::markdown(
@@ -393,10 +412,10 @@ fn render_item_card(
 
     // 长文展开 / 收起按钮
     if is_long {
-        card = card.child(
+        card_body = card_body.child(
             div()
                 .id(SharedString::from(format!("exp-{}", entry.key)))
-                .text_xs()
+                .text_size(sub_px)
                 .text_color(p.accent)
                 .cursor_pointer()
                 .on_click(move |_, w, cx| {
@@ -409,7 +428,7 @@ fn render_item_card(
     // 被回复的评论引用块
     if !entry.quote_text.is_empty() {
         let quote_md = stock_dict.to_rich_markdown(&entry.quote_text, keyword);
-        card = card.child(
+        card_body = card_body.child(
             v_flex()
                 .w_full()
                 .mt_1()
@@ -423,14 +442,14 @@ fn render_item_card(
                 .when(!entry.quote_user.is_empty(), |el| {
                     el.child(
                         div()
-                            .text_xs()
+                            .text_size(sub_px)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.ink_2)
                             .child(format!("回复 @{}", entry.quote_user)),
                     )
                 })
                 .child(
-                    div().text_xs().text_color(p.ink_2).child(
+                    div().text_size(sub_px).text_color(p.ink_2).child(
                         TextView::markdown(
                             SharedString::from(format!("quote-{}", entry.key)),
                             quote_md,
@@ -449,6 +468,8 @@ fn render_item_card(
         }
     }
     if !all_imgs.is_empty() {
+        let thumb_w = px(88.0 * scale);
+        let thumb_h = px(66.0 * scale);
         let mut strip = h_flex().w_full().mt_1().gap_2().flex_wrap();
         for (idx, url) in all_imgs.iter().enumerate() {
             let local = resolve_image(url);
@@ -456,8 +477,8 @@ fn render_item_card(
             let on_img = on_action.clone();
             let thumb = div()
                 .id(SharedString::from(format!("img-{}-{idx}", entry.key)))
-                .w(px(88.0))
-                .h(px(66.0))
+                .w(thumb_w)
+                .h(thumb_h)
                 .rounded_md()
                 .overflow_hidden()
                 .border_1()
@@ -472,21 +493,34 @@ fn render_item_card(
                 })
                 .child(if let Some(path) = local {
                     img(path)
-                        .w(px(88.0))
-                        .h(px(66.0))
+                        .w(thumb_w)
+                        .h(thumb_h)
                         .object_fit(ObjectFit::Cover)
                         .into_any_element()
                 } else {
                     div()
-                        .text_xs()
+                        .text_size(sub_px)
                         .text_color(p.ink_3)
                         .child("图")
                         .into_any_element()
                 });
             strip = strip.child(thumb);
         }
-        card = card.child(strip);
+        card_body = card_body.child(strip);
     }
+
+    // 外层卡片：左侧 3.5px 专属彩色竖条 + 右侧内容区
+    let card = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_stretch()
+        .rounded_lg()
+        .overflow_hidden()
+        .bg(card_bg)
+        .border_1()
+        .border_color(if is_focused { p.accent } else { p.line })
+        .child(div().w(px(3.5)).flex_shrink_0().bg(accent_color))
+        .child(card_body);
 
     div()
         .w_full()

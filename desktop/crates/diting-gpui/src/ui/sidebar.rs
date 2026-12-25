@@ -141,7 +141,45 @@ pub fn render_sidebar(
             .map(|u| props.user_counts.get(&u.name).copied().unwrap_or(0))
             .sum();
 
-        if !props.rail {
+        if props.rail {
+            // 窄轨模式下保留分组分隔线与 2 字分组徽标（点击同样可筛选该分组）
+            let short_label: String = group_label.chars().take(2).collect();
+            let gk_sel = group_key.clone();
+            let on_sel = on_action.clone();
+            let grp_fg = if is_group_active {
+                p.accent
+            } else {
+                group_color.unwrap_or(p.ink_3)
+            };
+            list_col = list_col.child(
+                v_flex()
+                    .id(SharedString::from(format!("rail-grp-{group_key}")))
+                    .w_full()
+                    .mt_2()
+                    .py_0p5()
+                    .gap_0p5()
+                    .items_center()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .bg(if is_group_active {
+                        p.accent_soft
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .hover(|s| s.bg(p.hover))
+                    .on_click(move |_, w, cx| {
+                        on_sel(SidebarAction::SelectGroup(gk_sel.clone()), w, cx);
+                    })
+                    .child(div().w(px(24.0)).h(px(2.0)).rounded_full().bg(grp_fg.opacity(0.65)))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(grp_fg)
+                            .child(short_label),
+                    ),
+            );
+        } else {
             let gk_fold = group_key.clone();
             let gk_sel = group_key.clone();
             let on_fold = on_action.clone();

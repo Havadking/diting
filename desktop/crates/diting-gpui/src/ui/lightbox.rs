@@ -194,8 +194,10 @@ pub fn render_lightbox(
         .id("diting-lightbox-backdrop")
         .absolute()
         .inset_0()
+        .occlude()
         .bg(rgba(0x090b10dd))
         .v_flex()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Left, move |_, w, cx| {
             on_bg(LightboxAction::Close, w, cx);
         })

@@ -113,7 +113,7 @@ impl DitingApp {
 
         // 应用初始主题与缩放
         apply_kit_theme(prefs.theme, window, cx);
-        apply_window_zoom(prefs.ui_zoom, window);
+        apply_window_zoom(prefs.ui_zoom, window, cx);
 
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索历史动态…"));
         let add_uid_input =
@@ -127,7 +127,8 @@ impl DitingApp {
         let mut stock_dict = IncrementalStockDict::new();
         stock_dict.ingest(&snap.items);
 
-        let list_state = ListState::new(0, ListAlignment::Top, px(600.0));
+        // 最新在最下方：使用 ListAlignment::Bottom 天然锚定底部
+        let list_state = ListState::new(0, ListAlignment::Bottom, px(600.0));
 
         // 订阅搜索框变更
         let sub_search = cx.subscribe_in(
@@ -141,12 +142,16 @@ impl DitingApp {
             },
         );
 
+        // 初始条目按时间正序排列（最旧在上、最新在最下方）
+        let mut initial_items = snap.items;
+        initial_items.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
+
         let mut app = Self {
             engine: engine.clone(),
             paths,
             tray,
             cmd_tx,
-            items: snap.items,
+            items: initial_items,
             has_more: snap.has_more,
             older_busy: false,
             status: snap.status,
@@ -405,8 +410,9 @@ impl DitingApp {
                 self.items.push(it);
             }
         }
+        // 时间正序：最旧在上、最新在最下方
         self.items
-            .sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.key.cmp(&a.key)));
+            .sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
     }
 
     fn focus_item(&mut self, payload: FocusItemPayload, cx: &mut Context<Self>) {
@@ -485,7 +491,9 @@ impl DitingApp {
                     return;
                 }
                 match res {
-                    Ok(resp) => {
+                    Ok(mut resp) => {
+                        resp.items
+                            .sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
                         this.stock_dict.ingest(&resp.items);
                         this.search_results = Some(resp.items);
                         this.search_engine = Some(resp.engine);
@@ -580,6 +588,14 @@ impl DitingApp {
         let mut rows = Vec::with_capacity(source_items.len() + date_groups.len() + 2);
         let mut divider_placed = false;
 
+        // 顶部放「加载更早动态」
+        if self.search_results.is_none() && !self.items.is_empty() {
+            rows.push(FeedRow::LoadMore {
+                busy: self.older_busy,
+                has_more: self.has_more,
+            });
+        }
+
         for (date, entries) in date_groups {
             let default_collapsed = false;
             let collapsed = self
@@ -597,14 +613,6 @@ impl DitingApp {
 
             if !collapsed {
                 for entry in entries {
-                    if !divider_placed
-                        && self.prefs.last_seen_key.as_deref() == Some(entry.key.as_str())
-                    {
-                        divider_placed = true;
-                        rows.push(FeedRow::UnreadDivider {
-                            time_label: self.prefs.divider_time.clone().unwrap_or_default(),
-                        });
-                    }
                     let expanded = self.prefs.default_expanded
                         || self.expanded_keys.contains(&entry.key);
                     rows.push(FeedRow::Item {
@@ -617,26 +625,44 @@ impl DitingApp {
                         is_focused: self.focused_key.as_deref() == Some(entry.key.as_str()),
                         expanded,
                     });
+                    // 正序排列下，未读断点线放在上次已读那一条的正下方（最新未读在其下方）
+                    if !divider_placed
+                        && self.prefs.last_seen_key.as_deref() == Some(entry.key.as_str())
+                        && self.items.last().map(|i| i.key.as_str()) != Some(entry.key.as_str())
+                    {
+                        divider_placed = true;
+                        rows.push(FeedRow::UnreadDivider {
+                            time_label: self.prefs.divider_time.clone().unwrap_or_default(),
+                        });
+                    }
                 }
             }
         }
 
-        if self.search_results.is_none() && !self.items.is_empty() {
-            rows.push(FeedRow::LoadMore {
-                busy: self.older_busy,
-                has_more: self.has_more,
-            });
-        }
-
-        // 记录最新一条为下次未读断点参考（首次初始化时若无记录则记最新一条）
+        // 记录最新一条（正序末尾）为下次未读断点参考
         if self.prefs.last_seen_key.is_none() {
-            if let Some(first) = self.items.first() {
-                self.prefs.last_seen_key = Some(first.key.clone());
+            if let Some(latest) = self.items.last() {
+                self.prefs.last_seen_key = Some(latest.key.clone());
             }
         }
 
         self.rows = rows;
         self.list_state.reset(self.rows.len());
+    }
+
+    fn scroll_to_bottom(&mut self, cx: &mut Context<Self>) {
+        if !self.rows.is_empty() {
+            self.list_state.scroll_to_reveal_item(self.rows.len() - 1);
+        }
+        self.unread_count = 0;
+        if let Some(latest) = self.items.last() {
+            self.prefs.last_seen_key = Some(latest.key.clone());
+            self.persist_prefs();
+        }
+        if let Some(tray) = &self.tray {
+            tray.update_status(self.status.running, 0);
+        }
+        cx.notify();
     }
 
     fn resolve_or_schedule_image(
@@ -723,7 +749,7 @@ impl DitingApp {
     fn set_zoom(&mut self, next_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
         let clamped = clamp_ui_zoom(next_pct);
         self.prefs.ui_zoom = clamped;
-        apply_window_zoom(clamped, window);
+        apply_window_zoom(clamped, window, cx);
         self.persist_prefs();
         let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
             ui_zoom: Some(clamped),
@@ -736,8 +762,9 @@ impl DitingApp {
         if self.older_busy || !self.has_more {
             return;
         }
-        let (before, before_key) = match self.items.last() {
-            Some(last) => (last.time.clone(), last.key.clone()),
+        // 正序排列下，最旧的一条在 items[0]
+        let (before, before_key) = match self.items.first() {
+            Some(oldest) => (oldest.time.clone(), oldest.key.clone()),
             None => return,
         };
         self.older_busy = true;
@@ -1251,6 +1278,7 @@ impl Render for DitingApp {
                     return div().into_any_element();
                 };
                 let dense = e_feed.read(cx).prefs.dense;
+                let zoom_pct = e_feed.read(cx).prefs.ui_zoom;
                 let kw = e_feed.read(cx).search_query.clone();
                 let e_img = e_feed.clone();
                 let e_act = e_feed.clone();
@@ -1260,6 +1288,7 @@ impl Render for DitingApp {
                 render_feed_row(
                     &row,
                     dense,
+                    zoom_pct,
                     &kw,
                     &view_ref.stock_dict,
                     &|url| e_img.read(cx).resolve_or_schedule_image(url, weak.clone(), cx),
@@ -1319,7 +1348,62 @@ impl Render for DitingApp {
                     .w_full()
                     .min_h_0()
                     .child(sidebar)
-                    .child(v_flex().flex_1().h_full().min_w_0().child(feed_area)),
+                    .child(
+                        v_flex()
+                            .relative()
+                            .flex_1()
+                            .h_full()
+                            .min_w_0()
+                            .child(feed_area)
+                            .when(!self.rows.is_empty(), |el| {
+                                let e_bot = entity.clone();
+                                let unread = self.unread_count;
+                                el.child(
+                                    div()
+                                        .id("btn-scroll-bottom")
+                                        .absolute()
+                                        .bottom_4()
+                                        .right_5()
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded_full()
+                                        .cursor_pointer()
+                                        .border_1()
+                                        .border_color(if unread > 0 {
+                                            palette.accent
+                                        } else {
+                                            palette.line_strong
+                                        })
+                                        .bg(if unread > 0 {
+                                            palette.accent
+                                        } else {
+                                            palette.card
+                                        })
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if unread > 0 {
+                                            rgb(0xffffff).into()
+                                        } else {
+                                            palette.ink_2
+                                        })
+                                        .hover(|s| {
+                                            s.bg(if unread > 0 {
+                                                palette.accent.opacity(0.9)
+                                            } else {
+                                                palette.hover
+                                            })
+                                        })
+                                        .on_click(move |_, _w, cx| {
+                                            e_bot.update(cx, |this, cx| this.scroll_to_bottom(cx));
+                                        })
+                                        .child(if unread > 0 {
+                                            format!("↓ {unread} 条新动态")
+                                        } else {
+                                            "↓ 最新".to_string()
+                                        }),
+                                )
+                            }),
+                    ),
             );
 
         // 底部轻提示横幅

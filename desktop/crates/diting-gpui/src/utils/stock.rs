@@ -128,7 +128,8 @@ fn news_code_re() -> &'static Regex {
 fn content_tag_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\$([^\$\r\n()]+?)\((?:[A-Za-z]{2})?(\d{6})\)\$").expect("content tag regex")
+        Regex::new(r"(?:\$([^\$\r\n()]+?)\((?:[A-Za-z]{2})?(\d{6})\)\$|([\p{Han}A-Za-z0-9]{2,8})[（(](?:[A-Za-z]{2})?(\d{6})[）)])")
+            .expect("content tag regex")
     })
 }
 
@@ -136,7 +137,7 @@ fn code_match_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(\$[^\$\r\n()]+?\((?:[A-Za-z]{2})?\d{6}\)\$)|([\p{Han}A-Za-z0-9]{2,8}[（(](?:[A-Za-z]{2})?\d{6}[）)])|(\$[^\$\r\n]{2,12}\$)|(\b(?:SH|SZ|BJ)\d{6}\b)|(\b\d{6}\.(?:SH|SZ|BJ)\b)",
+            r"(?i)(\$[^\$\r\n()]+?\((?:[A-Za-z]{2})?\d{6}\)\$)|([\p{Han}A-Za-z0-9]{2,8}[（(](?:[A-Za-z]{2})?\d{6}[）)])|(\$[^\$\r\n]{2,12}\$)|(\b(?:SH|SZ|BJ)\d{6}\b)|(\b\d{6}\.(?:SH|SZ|BJ)\b)|(\b(?:60[0135]\d{3}|68[89]\d{3}|00[0123]\d{3}|30[01]\d{3}|920\d{3})\b)",
         )
         .expect("stock code regex")
     })
@@ -188,11 +189,18 @@ impl IncrementalStockDict {
                 }
             }
             for cap in content_tag_re().captures_iter(&it.content) {
-                let name = cap[1].trim();
-                let code = cap[2].trim();
-                if name.chars().count() >= 2 && !self.dict.contains_key(name) {
-                    self.dict.insert(name.to_string(), code.to_string());
-                    dirty = true;
+                let pair = match (cap.get(1), cap.get(2)) {
+                    (Some(n), Some(c)) => Some((n.as_str().trim(), c.as_str().trim())),
+                    _ => match (cap.get(3), cap.get(4)) {
+                        (Some(n), Some(c)) => Some((n.as_str().trim(), c.as_str().trim())),
+                        _ => None,
+                    },
+                };
+                if let Some((name, code)) = pair {
+                    if name.chars().count() >= 2 && !self.dict.contains_key(name) {
+                        self.dict.insert(name.to_string(), code.to_string());
+                        dirty = true;
+                    }
                 }
             }
         }

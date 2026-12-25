@@ -163,10 +163,12 @@ pub fn render_settings_modal(
         .id("settings-modal-backdrop")
         .absolute()
         .inset_0()
+        .occlude()
         .bg(rgba(0x090b1099))
         .flex()
         .items_center()
         .justify_center()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Left, move |_, w, cx| {
             on_bg(SettingsAction::Close, w, cx);
         })
@@ -182,6 +184,7 @@ pub fn render_settings_modal(
                 .border_color(p.line_strong)
                 .overflow_hidden()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(header)
                 .when_some(props.status_hint, |el, msg| {
                     el.child(
