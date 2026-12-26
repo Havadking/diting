@@ -1,4 +1,4 @@
-//! 方案 D（轻盈浮岛现代版）+ D3（柔和淡彩微印章 24×24）自定义无边框融合标题栏。
+//! 方案二（思源重衬线「谛听」+ 朱砂落款小印）+ 布局 C（模块三岛铺展、居中宽幅弹性搜索）自定义无边框融合标题栏。
 //!
 //! 关键说明：在 Windows 下，GPUI 的 `WindowControlArea::Drag` 会映射为 Win32 `HTCAPTION`，
 //! 操作系统会拦截其内部所有鼠标点击用于拖拽窗口。因此仅将品牌字与空白间隔区标记为 `Drag`，
@@ -97,8 +97,13 @@ pub fn render_title_bar(
     let win_icon_sz = px((11.5 * u_scale).clamp(10.0, 14.0));
     let btn_px = px((12.5 * u_scale).clamp(11.0, 18.0));
     let small_px = px((12.0 * u_scale).clamp(10.5, 17.0));
-    let brand_px = px((19.0 * u_scale).clamp(16.0, 26.0));
-    let search_w = px((184.0 * u_scale).clamp(140.0, 240.0));
+    let wordmark_h = (19.5 * u_scale).clamp(16.0, 26.0);
+    let wordmark_w = wordmark_h * (207.1 / 100.0);
+    let seal_sz = (11.5 * u_scale).clamp(10.0, 16.0);
+    let seal_glyph_h = seal_sz * 0.68;
+    let seal_glyph_w = seal_glyph_h * (93.7 / 100.0);
+    let search_min_w = px((150.0 * u_scale).clamp(120.0, 200.0));
+    let search_max_w = px((620.0 * u_scale).clamp(440.0, 740.0));
 
     let on_run = on_action.clone();
     let on_v_feed = on_action.clone();
@@ -126,72 +131,48 @@ pub fn render_title_bar(
         || props.ui_font_size != diting_core::ui_prefs::UI_FONT_DEFAULT
         || props.body_font_size != diting_core::ui_prefs::BODY_FONT_DEFAULT;
 
-    // 1. 左侧：品牌字（可拖拽）+ 演示徽章 + 监控状态胶囊
-    let left_brand = h_flex()
-        .gap(px(8.0))
+    // 1. 左侧区：方案二品牌字标（思源重衬线「谛听」+ 朱砂落款「闻」印，可拖拽）+ 演示徽章 + 监控状态胶囊 + 独立导航浮岛
+    let brand_mark = h_flex()
+        .h(island_h)
         .items_center()
         .flex_shrink_0()
-        .child(
-            div()
-                .h(island_h)
-                .flex()
-                .items_center()
-                .font_family("Diting Serif")
-                .font_weight(FontWeight::BOLD)
-                .text_size(brand_px)
-                .text_color(p.ink)
-                .window_control_area(WindowControlArea::Drag)
-                .child("谛听"),
-        )
-        .when(props.status.mode == "mock", |el| {
-            el.child(
-                div()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(5.0))
-                    .bg(p.warn_soft)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.warn)
-                    .child("演示"),
-            )
-        })
+        .window_control_area(WindowControlArea::Drag)
         .child(
             h_flex()
-                .id("topbar-toggle-run")
-                .gap(px(6.0))
-                .h(px((24.0 * u_scale).clamp(22.0, 32.0)))
-                .px(px(9.0))
-                .rounded_full()
-                .bg(p.card)
-                .border_1()
-                .border_color(p.line)
-                .shadow_xs()
-                .items_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(p.card_hover).border_color(p.line_strong))
-                .tooltip(move |w, cx| Tooltip::new(run_tip).build(w, cx))
-                .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
+                .items_start()
+                .gap(px((2.5 * u_scale).clamp(2.0, 4.0)))
                 .child(
-                    div()
-                        .w(px(7.0))
-                        .h(px(7.0))
-                        .rounded_full()
-                        .bg(status_dot)
-                        .when(props.status.running, |d| {
-                            d.border_1().border_color(p.ok_soft)
-                        }),
+                    div().pt(px((1.0 * u_scale).clamp(0.5, 2.0))).child(
+                        svg()
+                            .path("brand/diting-wordmark.svg")
+                            .flex_shrink_0()
+                            .w(px(wordmark_w))
+                            .h(px(wordmark_h))
+                            .text_color(p.ink),
+                    ),
                 )
                 .child(
                     div()
-                        .text_size(small_px)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.ink_2)
-                        .child(if props.status.running { "监控中" } else { "已暂停" }),
+                        .w(px(seal_sz))
+                        .h(px(seal_sz))
+                        .mt(px((-0.8 * u_scale).clamp(-1.5, -0.5)))
+                        .rounded(px((2.6 * u_scale).clamp(2.0, 4.0)))
+                        .bg(p.stock_red)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(
+                            svg()
+                                .path("brand/diting-seal-wen.svg")
+                                .flex_shrink_0()
+                                .w(px(seal_glyph_w))
+                                .h(px(seal_glyph_h))
+                                .text_color(rgb(0xffffff)),
+                        ),
                 ),
         );
 
-    // 2. 主浮岛：分段视图导航 +（动态视图下）搜索框 + D3 淡彩微印章 + 日期
     let make_nav_tab = |id: &'static str,
                         label: &'static str,
                         active: bool,
@@ -228,10 +209,17 @@ pub fn render_title_bar(
             .child(label)
     };
 
-    let nav_seg = h_flex()
+    let nav_island = h_flex()
+        .h(island_h)
+        .px(px(5.0))
         .gap(px(2.0))
         .items_center()
         .flex_shrink_0()
+        .rounded(px(10.0))
+        .bg(p.card)
+        .border_1()
+        .border_color(p.line)
+        .shadow_xs()
         .child(make_nav_tab(
             "nav-view-feed",
             "动态",
@@ -251,7 +239,124 @@ pub fn render_title_bar(
             Box::new(move |w, cx| on_v_mine(TopBarAction::SwitchView(AppView::Mine), w, cx)),
         ));
 
-    // D3 柔和淡彩微印章（24×24，无圆点，4 色拉明区分）
+    let left_group = h_flex()
+        .gap(px(8.0))
+        .items_center()
+        .flex_shrink_0()
+        .child(brand_mark)
+        .when(props.status.mode == "mock", |el| {
+            el.child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(5.0))
+                    .bg(p.warn_soft)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.warn)
+                    .child("演示"),
+            )
+        })
+        .child(
+            h_flex()
+                .id("topbar-toggle-run")
+                .gap(px(6.0))
+                .h(px((26.0 * u_scale).clamp(22.0, 34.0)))
+                .px(px(10.0))
+                .rounded_full()
+                .bg(p.card)
+                .border_1()
+                .border_color(p.line)
+                .shadow_xs()
+                .items_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(p.card_hover).border_color(p.line_strong))
+                .tooltip(move |w, cx| Tooltip::new(run_tip).build(w, cx))
+                .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
+                .child(
+                    div()
+                        .w(px(7.0))
+                        .h(px(7.0))
+                        .rounded_full()
+                        .bg(status_dot)
+                        .when(props.status.running, |d| {
+                            d.border_1().border_color(p.ok_soft)
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(small_px)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.ink_2)
+                        .child(if props.status.running { "监控中" } else { "已暂停" }),
+                ),
+        )
+        .child(nav_island);
+
+    // 2. 中央独立宽幅搜索浮岛（仅动态视图展示，优先吸收中间冗余留白，同时两侧保留对称拖拽区）
+    let search_island = h_flex()
+        .w_full()
+        .flex_shrink(1.0)
+        .min_w(search_min_w)
+        .max_w(search_max_w)
+        .h(island_h)
+        .px(px(10.0))
+        .gap(px(7.0))
+        .items_center()
+        .rounded(px(10.0))
+        .bg(p.card)
+        .border_1()
+        .border_color(if props.search_active {
+            p.accent.opacity(0.45)
+        } else {
+            p.line
+        })
+        .shadow_xs()
+        .child(icon_svg(
+            IconName::Search,
+            sm_icon_sz,
+            if props.search_active { p.accent } else { p.ink_3 },
+        ))
+        .child(
+            div().flex_1().min_w_0().child(
+                Input::new(props.search_input)
+                    .xsmall()
+                    .appearance(false)
+                    .bordered(false),
+            ),
+        )
+        .when_some(props.search_info, |el, info| {
+            el.child(
+                div()
+                    .font_family("JetBrains Mono")
+                    .text_size(px(11.0))
+                    .text_color(p.accent)
+                    .flex_shrink_0()
+                    .child(info),
+            )
+        })
+        .when(props.search_active, |el| {
+            el.child(
+                div()
+                    .id("topbar-clear-search")
+                    .w(px(18.0))
+                    .h(px(18.0))
+                    .rounded(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .flex_shrink_0()
+                    .hover(|s| s.bg(p.hover))
+                    .tooltip(|w, cx| Tooltip::new("清空搜索").build(w, cx))
+                    .on_click(move |_, w, cx| {
+                        on_clear(TopBarAction::ClearSearch, w, cx);
+                    })
+                    .child(icon_svg(IconName::X, px(12.0), p.ink_3)),
+            )
+        });
+
+    // 3. 右侧筛选浮岛（D3 柔和淡彩微印章 + 日期，仅动态视图展示）
     let mut d3_stamps = h_flex().gap(px(4.0)).items_center().flex_shrink_0();
     for &(kind, short) in KIND_STAMPS {
         let active = !props.kind_off.contains(kind);
@@ -339,78 +444,20 @@ pub fn render_title_bar(
         ))
         .child(date_text);
 
-    let main_island = h_flex()
+    let filter_island = h_flex()
         .h(island_h)
         .px(px(6.0))
         .gap(px(5.0))
         .items_center()
+        .flex_shrink_0()
         .rounded(px(10.0))
         .bg(p.card)
         .border_1()
         .border_color(p.line)
         .shadow_xs()
-        .child(nav_seg)
-        .when(props.active_view == AppView::Feed, |island| {
-            island
-                .child(v_sep(p))
-                .child(
-                    h_flex()
-                        .h(ctl_h)
-                        .w(search_w)
-                        .min_w(px(120.0))
-                        .px(px(7.0))
-                        .gap(px(5.0))
-                        .items_center()
-                        .rounded(px(7.0))
-                        .bg(p.bg)
-                        .child(icon_svg(IconName::Search, sm_icon_sz, p.ink_3))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    Input::new(props.search_input)
-                                        .xsmall()
-                                        .appearance(false)
-                                        .bordered(false),
-                                ),
-                        )
-                        .when_some(props.search_info, |el, info| {
-                            el.child(
-                                div()
-                                    .font_family("JetBrains Mono")
-                                    .text_size(px(11.0))
-                                    .text_color(p.accent)
-                                    .flex_shrink_0()
-                                    .child(info),
-                            )
-                        })
-                        .when(props.search_active, |el| {
-                            el.child(
-                                div()
-                                    .id("topbar-clear-search")
-                                    .w(px(18.0))
-                                    .h(px(18.0))
-                                    .rounded(px(4.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .flex_shrink_0()
-                                    .hover(|s| s.bg(p.hover))
-                                    .tooltip(|w, cx| Tooltip::new("清空搜索").build(w, cx))
-                                    .on_click(move |_, w, cx| {
-                                        on_clear(TopBarAction::ClearSearch, w, cx);
-                                    })
-                                    .child(icon_svg(IconName::X, px(12.0), p.ink_3)),
-                            )
-                        }),
-                )
-                .child(v_sep(p))
-                .child(d3_stamps)
-                .child(v_sep(p))
-                .child(date_btn)
-        });
+        .child(d3_stamps)
+        .child(v_sep(p))
+        .child(date_btn);
 
     // 3. 右侧工具浮岛（纯图标 + 原生悬停 Tooltip）
     let icon_btn_sz = px((28.0 * u_scale).clamp(26.0, 36.0));
@@ -568,7 +615,16 @@ pub fn render_title_bar(
                 .child(Icon::new(IconName::WindowClose).size(win_icon_sz)),
         );
 
-    h_flex()
+    let is_feed = props.active_view == AppView::Feed;
+    let right_group = h_flex()
+        .gap(px(8.0))
+        .items_center()
+        .flex_shrink_0()
+        .when(is_feed, |el| el.child(filter_island))
+        .child(right_dock)
+        .child(win_controls);
+
+    let bar = h_flex()
         .w_full()
         .h(bar_h)
         .flex_shrink_0()
@@ -576,19 +632,36 @@ pub fn render_title_bar(
         .pr(px(6.0))
         .py(px(6.0))
         .items_center()
-        .gap(px(10.0))
         .bg(p.canvas)
-        .child(left_brand)
-        .child(main_island)
-        // 弹性空白拖拽区：按住拖动窗口、双击最大化
+        .child(left_group);
+
+    if is_feed {
+        bar.child(
+            div()
+                .flex_1()
+                .min_w(px(14.0))
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        )
+        .child(search_island)
         .child(
+            div()
+                .flex_1()
+                .min_w(px(14.0))
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        )
+        .child(right_group)
+        .into_any_element()
+    } else {
+        bar.child(
             div()
                 .flex_1()
                 .min_w(px(16.0))
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )
-        .child(right_dock)
-        .child(win_controls)
+        .child(right_group)
         .into_any_element()
+    }
 }

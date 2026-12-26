@@ -36,11 +36,19 @@ icon_assets!(
     ]
 );
 
-/// 组合资产源：优先加载顶栏与浮层额外选用的 Lucide 矢量图标，其余回落到 `gpui-kit` 默认组件图标包。
+const BRAND_WORDMARK_SVG: &[u8] = include_bytes!("../assets/brand/diting-wordmark.svg");
+const BRAND_SEAL_WEN_SVG: &[u8] = include_bytes!("../assets/brand/diting-seal-wen.svg");
+
+/// 组合资产源：优先加载品牌矢量与顶栏/浮层额外选用的 Lucide 矢量图标，其余回落到 `gpui-kit` 默认组件图标包。
 struct DitingAssets;
 
 impl AssetSource for DitingAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match path {
+            "brand/diting-wordmark.svg" => return Ok(Some(Cow::Borrowed(BRAND_WORDMARK_SVG))),
+            "brand/diting-seal-wen.svg" => return Ok(Some(Cow::Borrowed(BRAND_SEAL_WEN_SVG))),
+            _ => {}
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }
@@ -52,6 +60,14 @@ impl AssetSource for DitingAssets {
         for extra in ExtraIcons.list(path)? {
             if !items.contains(&extra) {
                 items.push(extra);
+            }
+        }
+        if path.is_empty() || path == "brand" {
+            for brand_asset in ["brand/diting-wordmark.svg", "brand/diting-seal-wen.svg"] {
+                let s = SharedString::from(brand_asset);
+                if !items.contains(&s) {
+                    items.push(s);
+                }
             }
         }
         Ok(items)
@@ -273,6 +289,13 @@ mod asset_tests {
                 .expect("asset load error")
                 .unwrap_or_else(|| panic!("missing icon asset: {path}"));
             assert!(!loaded.is_empty(), "empty icon asset: {path}");
+        }
+        for brand_path in ["brand/diting-wordmark.svg", "brand/diting-seal-wen.svg"] {
+            let loaded = DitingAssets
+                .load(brand_path)
+                .expect("brand asset load error")
+                .unwrap_or_else(|| panic!("missing brand asset: {brand_path}"));
+            assert!(!loaded.is_empty(), "empty brand asset: {brand_path}");
         }
     }
 }
