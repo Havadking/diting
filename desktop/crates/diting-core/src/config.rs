@@ -493,6 +493,8 @@ pub fn normalize_desktop_settings(s: &mut DesktopSettings) {
     } else {
         s.ui_zoom = s.ui_zoom.clamp(75, 150);
     }
+    s.ui_font_size = crate::ui_prefs::clamp_ui_font_size(s.ui_font_size);
+    s.body_font_size = crate::ui_prefs::clamp_body_font_size(s.body_font_size);
     s.tts_provider = match s.tts_provider.trim() {
         "doubao" => "doubao".to_string(),
         _ => "system".to_string(),
@@ -583,6 +585,12 @@ pub fn apply_desktop_settings_patch(
     }
     if let Some(v) = patch.ui_zoom {
         current.ui_zoom = v;
+    }
+    if let Some(v) = patch.ui_font_size {
+        current.ui_font_size = v;
+    }
+    if let Some(v) = patch.body_font_size {
+        current.body_font_size = v;
     }
     if let Some(ws) = patch.window_state {
         current.window_state = ws;

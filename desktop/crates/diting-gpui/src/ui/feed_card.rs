@@ -13,7 +13,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::DitingPalette;
+use crate::theme::{body_font_px, ui_scale, DitingPalette};
 use crate::utils::content::{format_time_hm, split_ctx, today_str, weekday_of};
 use crate::utils::stock::IncrementalStockDict;
 
@@ -67,6 +67,8 @@ pub fn render_feed_row(
     row: &FeedRow,
     dense: bool,
     zoom_pct: u16,
+    ui_font_size: u16,
+    body_font_size: u16,
     keyword: &str,
     stock_dict: &IncrementalStockDict,
     resolve_image: &impl Fn(&str) -> Option<PathBuf>,
@@ -200,6 +202,8 @@ pub fn render_feed_row(
             *expanded,
             dense,
             zoom_pct,
+            ui_font_size,
+            body_font_size,
             keyword,
             stock_dict,
             resolve_image,
@@ -218,6 +222,8 @@ fn render_item_card(
     expanded: bool,
     dense: bool,
     zoom_pct: u16,
+    ui_font_size: u16,
+    body_font_size: u16,
     keyword: &str,
     stock_dict: &IncrementalStockDict,
     resolve_image: &impl Fn(&str) -> Option<PathBuf>,
@@ -225,8 +231,12 @@ fn render_item_card(
     on_action: impl Fn(FeedCardAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let scale = zoom_pct.clamp(75, 150) as f32 / 100.0;
-    let body_px = px(14.0 * scale);
-    let sub_px = px(12.0 * scale);
+    let u_scale = ui_scale(zoom_pct, ui_font_size);
+    let body_raw = body_font_px(zoom_pct, body_font_size);
+    let body_px = px(body_raw);
+    let quote_px = px((body_raw - 1.5).max(11.0));
+    let author_px = px(14.0 * u_scale);
+    let sub_px = px(12.0 * u_scale);
     let (k_fg, k_bg) = p.kind_colors(&entry.kind);
     let accent_color = user_color
         .and_then(crate::theme::parse_hex_color)
@@ -271,7 +281,7 @@ fn render_item_card(
                 .overflow_x_hidden()
                 .child(
                     div()
-                        .text_size(body_px)
+                        .text_size(author_px)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(accent_color)
                         .child(entry.name.clone()),
@@ -381,7 +391,7 @@ fn render_item_card(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(sub_px)
+                            .text_size(quote_px)
                             .text_color(p.ink_2)
                             .child(
                                 TextView::markdown(
@@ -452,7 +462,7 @@ fn render_item_card(
                     )
                 })
                 .child(
-                    div().text_size(sub_px).text_color(p.ink_2).child(
+                    div().text_size(quote_px).text_color(p.ink_2).child(
                         TextView::markdown(
                             SharedString::from(format!("quote-{}", entry.key)),
                             quote_md,

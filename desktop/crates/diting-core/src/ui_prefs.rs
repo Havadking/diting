@@ -11,6 +11,14 @@ pub const UI_ZOOM_MIN: u16 = 75;
 pub const UI_ZOOM_MAX: u16 = 150;
 pub const UI_ZOOM_STEP: u16 = 5;
 
+pub const UI_FONT_MIN: u16 = 11;
+pub const UI_FONT_MAX: u16 = 20;
+pub const UI_FONT_DEFAULT: u16 = 13;
+
+pub const BODY_FONT_MIN: u16 = 12;
+pub const BODY_FONT_MAX: u16 = 24;
+pub const BODY_FONT_DEFAULT: u16 = 14;
+
 /// 界面主题模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -68,6 +76,8 @@ pub struct UiPrefs {
     pub default_expanded: bool,
     pub show_market: bool,
     pub ui_zoom: u16,
+    pub ui_font_size: u16,
+    pub body_font_size: u16,
     pub view: AppView,
     pub filter: FeedFilter,
     pub group_fold: Vec<String>,
@@ -85,6 +95,8 @@ impl Default for UiPrefs {
             default_expanded: false,
             show_market: true,
             ui_zoom: 100,
+            ui_font_size: UI_FONT_DEFAULT,
+            body_font_size: BODY_FONT_DEFAULT,
             view: AppView::Feed,
             filter: FeedFilter::default(),
             group_fold: Vec::new(),
@@ -99,6 +111,22 @@ pub fn clamp_ui_zoom(pct: u16) -> u16 {
     pct.clamp(UI_ZOOM_MIN, UI_ZOOM_MAX)
 }
 
+pub fn clamp_ui_font_size(px: u16) -> u16 {
+    if px == 0 {
+        UI_FONT_DEFAULT
+    } else {
+        px.clamp(UI_FONT_MIN, UI_FONT_MAX)
+    }
+}
+
+pub fn clamp_body_font_size(px: u16) -> u16 {
+    if px == 0 {
+        BODY_FONT_DEFAULT
+    } else {
+        px.clamp(BODY_FONT_MIN, BODY_FONT_MAX)
+    }
+}
+
 /// 从磁盘加载 `ui-prefs.json`（文件不存在或损坏时安全回退默认值）。
 pub fn load_ui_prefs(path: &Path) -> UiPrefs {
     let raw = match std::fs::read_to_string(path) {
@@ -108,6 +136,8 @@ pub fn load_ui_prefs(path: &Path) -> UiPrefs {
     let clean = raw.trim_start_matches('\u{feff}');
     let mut prefs = serde_json::from_str::<UiPrefs>(clean).unwrap_or_default();
     prefs.ui_zoom = clamp_ui_zoom(prefs.ui_zoom);
+    prefs.ui_font_size = clamp_ui_font_size(prefs.ui_font_size);
+    prefs.body_font_size = clamp_body_font_size(prefs.body_font_size);
     prefs
 }
 
@@ -118,6 +148,8 @@ pub fn save_ui_prefs(path: &Path, prefs: &UiPrefs) -> AppResult<()> {
     }
     let mut normalized = prefs.clone();
     normalized.ui_zoom = clamp_ui_zoom(normalized.ui_zoom);
+    normalized.ui_font_size = clamp_ui_font_size(normalized.ui_font_size);
+    normalized.body_font_size = clamp_body_font_size(normalized.body_font_size);
     let content = serde_json::to_string_pretty(&normalized)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, content)?;
@@ -145,12 +177,22 @@ mod tests {
         prefs.theme = ThemeMode::Dark;
         prefs.dense = true;
         prefs.ui_zoom = 125;
+        prefs.ui_font_size = 15;
+        prefs.body_font_size = 18;
         prefs.last_seen_key = Some("P123".to_string());
         prefs.collapsed_dates.insert("2026-12-25".to_string(), true);
 
         save_ui_prefs(&path, &prefs).expect("save ui prefs");
         let loaded = load_ui_prefs(&path);
         assert_eq!(loaded, prefs);
+
+        // 校验越界截断与 0 回退默认值
+        assert_eq!(clamp_ui_font_size(0), UI_FONT_DEFAULT);
+        assert_eq!(clamp_ui_font_size(5), UI_FONT_MIN);
+        assert_eq!(clamp_ui_font_size(99), UI_FONT_MAX);
+        assert_eq!(clamp_body_font_size(0), BODY_FONT_DEFAULT);
+        assert_eq!(clamp_body_font_size(5), BODY_FONT_MIN);
+        assert_eq!(clamp_body_font_size(99), BODY_FONT_MAX);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -109,6 +109,10 @@ pub enum SettingsAction {
     ToggleCloseToTray,
     ToggleStartMinimized,
     ToggleAutostart,
+    AdjustUiFontSize(i16),
+    AdjustBodyFontSize(i16),
+    AdjustUiZoom(i16),
+    ResetTypography,
     TestToast,
     TestTts(Option<String>),
     // AI 日报
@@ -135,6 +139,9 @@ pub struct SettingsProps<'a> {
     pub groups: &'a [GroupConfig],
     pub config: &'a AppConfig,
     pub desktop: &'a DesktopSettings,
+    pub ui_zoom: u16,
+    pub ui_font_size: u16,
+    pub body_font_size: u16,
     pub add_uid_input: &'a Entity<InputState>,
     pub add_name_input: &'a Entity<InputState>,
     pub add_source: UserSource,
@@ -1047,6 +1054,13 @@ fn render_general_tab(
     let on_tray = on_action.clone();
     let on_smin = on_action.clone();
     let on_auto = on_action.clone();
+    let on_uf_dec = on_action.clone();
+    let on_uf_inc = on_action.clone();
+    let on_bf_dec = on_action.clone();
+    let on_bf_inc = on_action.clone();
+    let on_zm_dec = on_action.clone();
+    let on_zm_inc = on_action.clone();
+    let on_rst_typo = on_action.clone();
     let on_toast = on_action.clone();
 
     let mut sound_chips = h_flex().gap_1p5().flex_wrap();
@@ -1306,6 +1320,74 @@ fn render_general_tab(
                     "开机自动启动",
                     props.desktop.autostart,
                     Box::new(move |w, cx| on_auto(SettingsAction::ToggleAutostart, w, cx)),
+                )),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .p_3()
+                .gap_2()
+                .rounded_lg()
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.line)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.ink_3)
+                                .child("字体与显示"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-reset-typo-set")
+                                .px_2()
+                                .py_0p5()
+                                .rounded_sm()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.hover))
+                                .on_click(move |_, w, cx| {
+                                    on_rst_typo(SettingsAction::ResetTypography, w, cx);
+                                })
+                                .child("恢复默认"),
+                        ),
+                )
+                .child(stepper_row(
+                    "uifont-dec",
+                    "uifont-inc",
+                    "UI 字体大小",
+                    format!("{}px", props.ui_font_size),
+                    "−",
+                    "+",
+                    Box::new(move |w, cx| on_uf_dec(SettingsAction::AdjustUiFontSize(-1), w, cx)),
+                    Box::new(move |w, cx| on_uf_inc(SettingsAction::AdjustUiFontSize(1), w, cx)),
+                ))
+                .child(stepper_row(
+                    "bodyfont-dec",
+                    "bodyfont-inc",
+                    "正文文字大小",
+                    format!("{}px", props.body_font_size),
+                    "−",
+                    "+",
+                    Box::new(move |w, cx| on_bf_dec(SettingsAction::AdjustBodyFontSize(-1), w, cx)),
+                    Box::new(move |w, cx| on_bf_inc(SettingsAction::AdjustBodyFontSize(1), w, cx)),
+                ))
+                .child(stepper_row(
+                    "zoom-dec",
+                    "zoom-inc",
+                    "界面整体缩放",
+                    format!("{}%", props.ui_zoom),
+                    "−5%",
+                    "+5%",
+                    Box::new(move |w, cx| on_zm_dec(SettingsAction::AdjustUiZoom(-5), w, cx)),
+                    Box::new(move |w, cx| on_zm_inc(SettingsAction::AdjustUiZoom(5), w, cx)),
                 )),
         )
         .into_any_element()

@@ -9,7 +9,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::{parse_hex_color, DitingPalette};
+use crate::theme::{parse_hex_color, ui_scale, DitingPalette};
 use crate::utils::content::user_initial;
 
 pub const UNGROUPED_KEY: &str = "__ungrouped__";
@@ -24,6 +24,8 @@ pub enum SidebarAction {
 
 pub struct SidebarProps<'a> {
     pub rail: bool,
+    pub ui_zoom: u16,
+    pub ui_font_size: u16,
     pub users: &'a [UserConfig],
     pub groups: &'a [GroupConfig],
     pub filter: &'a FeedFilter,
@@ -38,7 +40,12 @@ pub fn render_sidebar(
     on_action: impl Fn(SidebarAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let p = props.palette;
-    let width = if props.rail { px(56.0) } else { px(216.0) };
+    let u_scale = ui_scale(props.ui_zoom, props.ui_font_size);
+    let width = if props.rail {
+        px((56.0 * u_scale.clamp(0.95, 1.2)).round())
+    } else {
+        px((216.0 * u_scale.clamp(0.9, 1.35)).round())
+    };
 
     let is_all_active = props.filter.user.is_none() && props.filter.group.is_none();
     let on_all = on_action.clone();
@@ -174,7 +181,7 @@ pub fn render_sidebar(
                     .child(div().w(px(24.0)).h(px(2.0)).rounded_full().bg(grp_fg.opacity(0.65)))
                     .child(
                         div()
-                            .text_size(px(10.0))
+                            .text_size(px((10.0 * u_scale).clamp(9.0, 14.0)))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(grp_fg)
                             .child(short_label),

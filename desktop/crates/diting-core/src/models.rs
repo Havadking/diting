@@ -257,6 +257,10 @@ pub struct DesktopSettings {
     pub lan_port: u16,
     /// 界面整体缩放百分比（75..=150，默认 100）
     pub ui_zoom: u16,
+    /// UI 界面基准字号（11..=20，默认 13）
+    pub ui_font_size: u16,
+    /// 正文阅读字号（12..=24，默认 14）
+    pub body_font_size: u16,
     pub window_state: Option<SavedWindowState>,
     /// 语音播报引擎：`"system"`（Windows 原生）或 `"doubao"`（豆包 3.0）
     pub tts_provider: String,
@@ -283,6 +287,8 @@ impl Default for DesktopSettings {
             lan_enabled: false,
             lan_port: 17777,
             ui_zoom: 100,
+            ui_font_size: crate::ui_prefs::UI_FONT_DEFAULT,
+            body_font_size: crate::ui_prefs::BODY_FONT_DEFAULT,
             window_state: None,
             tts_provider: "system".to_string(),
             doubao_api_key: String::new(),
@@ -317,6 +323,8 @@ pub struct DesktopSettingsPatch {
     pub lan_enabled: Option<bool>,
     pub lan_port: Option<u16>,
     pub ui_zoom: Option<u16>,
+    pub ui_font_size: Option<u16>,
+    pub body_font_size: Option<u16>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub window_state: Option<Option<SavedWindowState>>,
     pub tts_provider: Option<String>,

@@ -11,7 +11,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::{parse_hex_color, DitingPalette};
+use crate::theme::{body_font_px, parse_hex_color, ui_scale, DitingPalette};
 use crate::utils::content::weekday_of;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,6 +60,8 @@ pub struct SummaryViewProps<'a> {
     pub ledger_filter: LedgerFilter,
     pub raw_mode: bool,
     pub zoom_pct: u16,
+    pub ui_font_size: u16,
+    pub body_font_size: u16,
     pub palette: &'a DitingPalette,
 }
 
@@ -368,8 +370,10 @@ pub fn render_summary_view(
     on_action: impl Fn(SummaryAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let p = props.palette;
-    let scale = props.zoom_pct.clamp(75, 150) as f32 / 100.0;
-    let body_px = px(14.0 * scale);
+    let scale = ui_scale(props.zoom_pct, props.ui_font_size);
+    let body_raw = body_font_px(props.zoom_pct, props.body_font_size);
+    let body_px = px(body_raw);
+    let body_sub_px = px((body_raw - 1.0).max(11.5));
     let sub_px = px(12.5 * scale);
     let xs_px = px(11.5 * scale);
 
@@ -891,7 +895,7 @@ pub fn render_summary_view(
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .text_size(sub_px)
+                                        .text_size(body_sub_px)
                                         .text_color(p.ink_2)
                                         .child(tx.clone()),
                                 ),
@@ -1032,7 +1036,7 @@ pub fn render_summary_view(
                             )
                             .child(
                                 div()
-                                    .text_size(sub_px)
+                                    .text_size(body_sub_px)
                                     .text_color(p.ink_2)
                                     .child(sec.body.clone()),
                             ),
@@ -1091,7 +1095,7 @@ pub fn render_summary_view(
                                 .w_full()
                                 .min_w_0()
                                 .p_4()
-                                .text_size(sub_px)
+                                .text_size(body_sub_px)
                                 .text_color(p.ink_2)
                                 .child(
                                     TextView::markdown(

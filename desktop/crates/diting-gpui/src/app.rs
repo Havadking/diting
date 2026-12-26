@@ -24,7 +24,8 @@ use diting_core::models::{
 };
 use diting_core::paths::DataPaths;
 use diting_core::ui_prefs::{
-    clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView, UiPrefs, UI_ZOOM_STEP,
+    clamp_body_font_size, clamp_ui_font_size, clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView,
+    UiPrefs, BODY_FONT_DEFAULT, UI_FONT_DEFAULT, UI_ZOOM_STEP,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
@@ -35,7 +36,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::platform::tray::TrayManager;
 use crate::platform::{autostart, notify, window as win_platform, PlatformCommand};
-use crate::theme::{apply_kit_theme, apply_window_zoom, DitingPalette};
+use crate::theme::{apply_kit_theme, apply_window_typography, ui_scale, DitingPalette};
 use crate::ui::date_picker::{
     render_date_picker_modal, DateFilter, DatePickerAction, DatePickerProps,
 };
@@ -278,6 +279,7 @@ pub struct DitingApp {
     date_filter: Option<DateFilter>,
     date_items: Option<Vec<MessageEntry>>,
     date_picker_open: bool,
+    font_panel_open: bool,
     available_dates: Vec<(String, u64)>,
 
     // 按需图片下载去重集合
@@ -304,10 +306,18 @@ impl DitingApp {
         if prefs.ui_zoom == 100 && snap.desktop.ui_zoom != 100 {
             prefs.ui_zoom = clamp_ui_zoom(snap.desktop.ui_zoom);
         }
+        if prefs.ui_font_size == UI_FONT_DEFAULT && snap.desktop.ui_font_size != UI_FONT_DEFAULT {
+            prefs.ui_font_size = clamp_ui_font_size(snap.desktop.ui_font_size);
+        }
+        if prefs.body_font_size == BODY_FONT_DEFAULT
+            && snap.desktop.body_font_size != BODY_FONT_DEFAULT
+        {
+            prefs.body_font_size = clamp_body_font_size(snap.desktop.body_font_size);
+        }
 
-        // 应用初始主题与缩放
+        // 应用初始主题与字号缩放
         apply_kit_theme(prefs.theme, window, cx);
-        apply_window_zoom(prefs.ui_zoom, window, cx);
+        apply_window_typography(prefs.ui_zoom, prefs.ui_font_size, window, cx);
 
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索历史动态…"));
         let add_uid_input =
@@ -486,6 +496,7 @@ impl DitingApp {
             date_filter: None,
             date_items: None,
             date_picker_open: false,
+            font_panel_open: false,
             available_dates: Vec::new(),
             inflight_images: Arc::new(std::sync::Mutex::new(HashSet::new())),
             _subscriptions: vec![sub_search, sub_mine_search],
@@ -1230,10 +1241,48 @@ impl DitingApp {
     fn set_zoom(&mut self, next_pct: u16, window: &mut Window, cx: &mut Context<Self>) {
         let clamped = clamp_ui_zoom(next_pct);
         self.prefs.ui_zoom = clamped;
-        apply_window_zoom(clamped, window, cx);
+        apply_window_typography(clamped, self.prefs.ui_font_size, window, cx);
         self.persist_prefs();
         let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
             ui_zoom: Some(clamped),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn set_ui_font_size(&mut self, next_px: u16, window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = clamp_ui_font_size(next_px);
+        self.prefs.ui_font_size = clamped;
+        apply_window_typography(self.prefs.ui_zoom, clamped, window, cx);
+        self.persist_prefs();
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            ui_font_size: Some(clamped),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn set_body_font_size(&mut self, next_px: u16, _window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = clamp_body_font_size(next_px);
+        self.prefs.body_font_size = clamped;
+        self.persist_prefs();
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            body_font_size: Some(clamped),
+            ..Default::default()
+        });
+        cx.notify();
+    }
+
+    fn reset_typography(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prefs.ui_zoom = 100;
+        self.prefs.ui_font_size = UI_FONT_DEFAULT;
+        self.prefs.body_font_size = BODY_FONT_DEFAULT;
+        apply_window_typography(100, UI_FONT_DEFAULT, window, cx);
+        self.persist_prefs();
+        let _ = self.engine.update_desktop_settings(DesktopSettingsPatch {
+            ui_zoom: Some(100),
+            ui_font_size: Some(UI_FONT_DEFAULT),
+            body_font_size: Some(BODY_FONT_DEFAULT),
             ..Default::default()
         });
         cx.notify();
@@ -1301,6 +1350,7 @@ impl DitingApp {
                 cx.notify();
             }
             TopBarAction::OpenDatePicker => {
+                self.font_panel_open = false;
                 self.available_dates = self.engine.list_message_dates().unwrap_or_default();
                 self.date_picker_open = true;
                 cx.notify();
@@ -1340,15 +1390,13 @@ impl DitingApp {
                 self.persist_prefs();
                 cx.notify();
             }
-            TopBarAction::ZoomOut => {
-                self.set_zoom(self.prefs.ui_zoom.saturating_sub(UI_ZOOM_STEP), window, cx);
-            }
-            TopBarAction::ZoomReset => self.set_zoom(100, window, cx),
-            TopBarAction::ZoomIn => {
-                self.set_zoom(self.prefs.ui_zoom.saturating_add(UI_ZOOM_STEP), window, cx);
+            TopBarAction::ToggleFontPanel => {
+                self.font_panel_open = !self.font_panel_open;
+                cx.notify();
             }
             TopBarAction::ToggleAlwaysOnTop => self.toggle_always_on_top(cx),
             TopBarAction::OpenSettings => {
+                self.font_panel_open = false;
                 self.settings_open = true;
                 self.settings_hint = None;
                 self.ai_settings = self.engine.get_ai_settings().ok();
@@ -1981,6 +2029,21 @@ impl DitingApp {
                 cx.notify();
             }
             SettingsAction::ToggleAutostart => self.toggle_autostart(cx),
+            SettingsAction::AdjustUiFontSize(delta) => {
+                let next = (self.prefs.ui_font_size as i16 + delta).max(1) as u16;
+                self.set_ui_font_size(next, window, cx);
+            }
+            SettingsAction::AdjustBodyFontSize(delta) => {
+                let next = (self.prefs.body_font_size as i16 + delta).max(1) as u16;
+                self.set_body_font_size(next, window, cx);
+            }
+            SettingsAction::AdjustUiZoom(delta) => {
+                let next = (self.prefs.ui_zoom as i16 + delta).max(50) as u16;
+                self.set_zoom(next, window, cx);
+            }
+            SettingsAction::ResetTypography => {
+                self.reset_typography(window, cx);
+            }
             SettingsAction::TestToast => {
                 self.engine.test_toast();
                 self.settings_hint = Some("已发送测试系统通知".to_string());
@@ -2775,6 +2838,9 @@ impl Render for DitingApp {
                 default_expanded: self.prefs.default_expanded,
                 theme_mode: self.prefs.theme,
                 ui_zoom: self.prefs.ui_zoom,
+                ui_font_size: self.prefs.ui_font_size,
+                body_font_size: self.prefs.body_font_size,
+                font_panel_open: self.font_panel_open,
                 always_on_top: self.desktop.always_on_top,
                 palette: &palette,
             },
@@ -2788,6 +2854,8 @@ impl Render for DitingApp {
         let sidebar = render_sidebar(
             SidebarProps {
                 rail: self.prefs.rail,
+                ui_zoom: self.prefs.ui_zoom,
+                ui_font_size: self.prefs.ui_font_size,
                 users: &self.users,
                 groups: &self.groups,
                 filter: &self.prefs.filter,
@@ -2826,6 +2894,8 @@ impl Render for DitingApp {
                 };
                 let dense = e_feed.read(cx).prefs.dense;
                 let zoom_pct = e_feed.read(cx).prefs.ui_zoom;
+                let ui_font_size = e_feed.read(cx).prefs.ui_font_size;
+                let body_font_size = e_feed.read(cx).prefs.body_font_size;
                 let kw = e_feed.read(cx).search_query.clone();
                 let e_img = e_feed.clone();
                 let e_act = e_feed.clone();
@@ -2836,6 +2906,8 @@ impl Render for DitingApp {
                     &row,
                     dense,
                     zoom_pct,
+                    ui_font_size,
+                    body_font_size,
                     &kw,
                     &view_ref.stock_dict,
                     &|url| e_img.read(cx).resolve_or_schedule_image(url, weak.clone(), cx),
@@ -2865,6 +2937,9 @@ impl Render for DitingApp {
                     if key == "escape" {
                         if this.lightbox.is_some() {
                             this.lightbox = None;
+                            cx.notify();
+                        } else if this.font_panel_open {
+                            this.font_panel_open = false;
                             cx.notify();
                         } else if this.date_picker_open {
                             this.date_picker_open = false;
@@ -3070,6 +3145,8 @@ impl Render for DitingApp {
                             ledger_filter: self.summary_ledger_filter,
                             raw_mode: self.summary_raw_mode,
                             zoom_pct: self.prefs.ui_zoom,
+                            ui_font_size: self.prefs.ui_font_size,
+                            body_font_size: self.prefs.body_font_size,
                             palette: &palette,
                         },
                         move |action, _w, cx| {
@@ -3098,6 +3175,8 @@ impl Render for DitingApp {
                             meta: self.mine_meta.as_ref(),
                             sync_state: &self.mine_sync,
                             zoom_pct: self.prefs.ui_zoom,
+                            ui_font_size: self.prefs.ui_font_size,
+                            body_font_size: self.prefs.body_font_size,
                             palette: &palette,
                         },
                         move |action, _w, cx| {
@@ -3121,6 +3200,223 @@ impl Render for DitingApp {
                     .text_color(palette.card)
                     .text_xs()
                     .child(msg.clone()),
+            );
+        }
+
+        // 顶栏「字号」快捷浮层（透明外罩不遮视野，边调边实时预览）
+        if self.font_panel_open {
+            let pop_scale = ui_scale(self.prefs.ui_zoom, self.prefs.ui_font_size);
+            let top_offset = px((38.0 * pop_scale).clamp(36.0, 52.0) + 6.0);
+            let card_w = px((248.0 * pop_scale.clamp(0.95, 1.35)).round());
+            let e_close = entity.clone();
+            let e_uf_dec = entity.clone();
+            let e_uf_inc = entity.clone();
+            let e_bf_dec = entity.clone();
+            let e_bf_inc = entity.clone();
+            let e_zm_dec = entity.clone();
+            let e_zm_inc = entity.clone();
+            let e_rst = entity.clone();
+            let cur_ui = self.prefs.ui_font_size;
+            let cur_body = self.prefs.body_font_size;
+            let cur_zoom = self.prefs.ui_zoom;
+
+            let make_pop_row = |id_dec: &'static str,
+                                id_inc: &'static str,
+                                label: &'static str,
+                                val: String,
+                                on_dec: Box<dyn Fn(&mut Window, &mut App) + 'static>,
+                                on_inc: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().text_xs().text_color(palette.ink).child(label))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(id_dec)
+                                    .w(px(24.0))
+                                    .h(px(24.0))
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(palette.line_strong)
+                                    .bg(palette.bg)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_xs()
+                                    .text_color(palette.ink)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(palette.hover))
+                                    .on_click(move |_, w, cx| on_dec(w, cx))
+                                    .child("−"),
+                            )
+                            .child(
+                                div()
+                                    .w(px(48.0))
+                                    .text_center()
+                                    .font_family("JetBrains Mono")
+                                    .text_xs()
+                                    .text_color(palette.ink)
+                                    .child(val),
+                            )
+                            .child(
+                                div()
+                                    .id(id_inc)
+                                    .w(px(24.0))
+                                    .h(px(24.0))
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(palette.line_strong)
+                                    .bg(palette.bg)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_xs()
+                                    .text_color(palette.ink)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(palette.hover))
+                                    .on_click(move |_, w, cx| on_inc(w, cx))
+                                    .child("+"),
+                            ),
+                    )
+            };
+
+            root = root.child(
+                div()
+                    .id("font-panel-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(MouseButton::Left, move |_, _w, cx| {
+                        e_close.update(cx, |this, cx| {
+                            this.font_panel_open = false;
+                            cx.notify();
+                        });
+                    })
+                    .child(
+                        v_flex()
+                            .id("font-panel-card")
+                            .absolute()
+                            .top(top_offset)
+                            .right(px(16.0))
+                            .w(card_w)
+                            .p_3()
+                            .gap_2p5()
+                            .rounded_lg()
+                            .bg(palette.card)
+                            .border_1()
+                            .border_color(palette.line_strong)
+                            .shadow_lg()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .pb_1()
+                                    .border_b_1()
+                                    .border_color(palette.line)
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(palette.ink)
+                                            .child("字号与缩放"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("pop-reset-typo")
+                                            .text_xs()
+                                            .text_color(palette.accent)
+                                            .cursor_pointer()
+                                            .hover(|s| s.opacity(0.8))
+                                            .on_click(move |_, w, cx| {
+                                                e_rst.update(cx, |this, cx| {
+                                                    this.reset_typography(w, cx);
+                                                });
+                                            })
+                                            .child("恢复默认"),
+                                    ),
+                            )
+                            .child(make_pop_row(
+                                "pop-ui-dec",
+                                "pop-ui-inc",
+                                "UI 字体",
+                                format!("{cur_ui}px"),
+                                Box::new(move |w, cx| {
+                                    e_uf_dec.update(cx, |this, cx| {
+                                        this.set_ui_font_size(
+                                            this.prefs.ui_font_size.saturating_sub(1),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                                Box::new(move |w, cx| {
+                                    e_uf_inc.update(cx, |this, cx| {
+                                        this.set_ui_font_size(
+                                            this.prefs.ui_font_size.saturating_add(1),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                            ))
+                            .child(make_pop_row(
+                                "pop-body-dec",
+                                "pop-body-inc",
+                                "正文文字",
+                                format!("{cur_body}px"),
+                                Box::new(move |w, cx| {
+                                    e_bf_dec.update(cx, |this, cx| {
+                                        this.set_body_font_size(
+                                            this.prefs.body_font_size.saturating_sub(1),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                                Box::new(move |w, cx| {
+                                    e_bf_inc.update(cx, |this, cx| {
+                                        this.set_body_font_size(
+                                            this.prefs.body_font_size.saturating_add(1),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                            ))
+                            .child(make_pop_row(
+                                "pop-zoom-dec",
+                                "pop-zoom-inc",
+                                "整体缩放",
+                                format!("{cur_zoom}%"),
+                                Box::new(move |w, cx| {
+                                    e_zm_dec.update(cx, |this, cx| {
+                                        this.set_zoom(
+                                            this.prefs.ui_zoom.saturating_sub(UI_ZOOM_STEP),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                                Box::new(move |w, cx| {
+                                    e_zm_inc.update(cx, |this, cx| {
+                                        this.set_zoom(
+                                            this.prefs.ui_zoom.saturating_add(UI_ZOOM_STEP),
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                            )),
+                    ),
             );
         }
 
@@ -3149,6 +3445,9 @@ impl Render for DitingApp {
                     groups: &self.groups,
                     config: &self.config,
                     desktop: &self.desktop,
+                    ui_zoom: self.prefs.ui_zoom,
+                    ui_font_size: self.prefs.ui_font_size,
+                    body_font_size: self.prefs.body_font_size,
                     add_uid_input: &self.add_uid_input,
                     add_name_input: &self.add_name_input,
                     add_source: self.add_source,

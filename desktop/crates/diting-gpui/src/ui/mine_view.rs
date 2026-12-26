@@ -9,7 +9,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::DitingPalette;
+use crate::theme::{body_font_px, ui_scale, DitingPalette};
 use crate::utils::content::weekday_of;
 
 pub enum MineAction {
@@ -41,6 +41,8 @@ pub struct MineViewProps<'a> {
     pub meta: Option<&'a MySyncMeta>,
     pub sync_state: &'a MySyncState,
     pub zoom_pct: u16,
+    pub ui_font_size: u16,
+    pub body_font_size: u16,
     pub palette: &'a DitingPalette,
 }
 
@@ -84,8 +86,11 @@ pub fn render_mine_view(
     on_action: impl Fn(MineAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let p = props.palette;
-    let scale = props.zoom_pct.clamp(75, 150) as f32 / 100.0;
-    let body_px = px(14.5 * scale);
+    let scale = ui_scale(props.zoom_pct, props.ui_font_size);
+    let body_raw = body_font_px(props.zoom_pct, props.body_font_size);
+    let body_px = px(body_raw);
+    let quote_px = px((body_raw - 1.0).max(11.5));
+    let title_px = px(body_raw + 1.5);
     let sub_px = px(12.5 * scale);
     let xs_px = px(11.5 * scale);
 
@@ -449,7 +454,7 @@ pub fn render_mine_view(
                     .child(
                         div()
                             .w_full()
-                            .text_size(px(13.5 * scale))
+                            .text_size(quote_px)
                             .text_color(p.ink)
                             .child(if preview.is_empty() {
                                 "(无正文)".to_string()
@@ -544,7 +549,7 @@ pub fn render_mine_view(
                                     })
                                     .child(
                                         div()
-                                            .text_size(px(16.0 * scale))
+                                            .text_size(title_px)
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.ink)
                                             .child(if it.post_title.is_empty() {
@@ -624,7 +629,7 @@ pub fn render_mine_view(
                                                 div()
                                                     .w_full()
                                                     .min_w_0()
-                                                    .text_size(px(13.5 * scale))
+                                                    .text_size(quote_px)
                                                     .text_color(p.ink_2)
                                                     .child(
                                                         TextView::markdown(

@@ -192,9 +192,28 @@ pub fn apply_kit_theme(mode: DitingThemeMode, window: &mut Window, cx: &mut App)
         .install(cx);
 }
 
-/// 根据缩放百分比（75–150）更新窗口 `rem_size` 与全局组件 `font_size`，实现整界面无损等比缩放。
-pub fn apply_window_zoom(zoom_pct: u16, window: &mut Window, cx: &mut App) {
-    let scale = zoom_pct.clamp(75, 150) as f32 / 100.0;
+/// 计算 UI 界面缩放系数（默认 `ui_zoom = 100`、`ui_font_size = 13` 时为 `1.0`）。
+pub fn ui_scale(zoom_pct: u16, ui_font_size: u16) -> f32 {
+    let zoom = zoom_pct.clamp(75, 150) as f32 / 100.0;
+    let ui_ratio = diting_core::ui_prefs::clamp_ui_font_size(ui_font_size) as f32
+        / diting_core::ui_prefs::UI_FONT_DEFAULT as f32;
+    zoom * ui_ratio
+}
+
+/// 计算正文阅读字号（像素），受正文基准字号与整体缩放共同控制。
+pub fn body_font_px(zoom_pct: u16, body_font_size: u16) -> f32 {
+    let zoom = zoom_pct.clamp(75, 150) as f32 / 100.0;
+    diting_core::ui_prefs::clamp_body_font_size(body_font_size) as f32 * zoom
+}
+
+/// 根据缩放百分比（75–150）与 UI 基准字号（11–20px）更新窗口 `rem_size` 与全局组件 `font_size`。
+pub fn apply_window_typography(
+    zoom_pct: u16,
+    ui_font_size: u16,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let scale = ui_scale(zoom_pct, ui_font_size);
     window.set_rem_size(px(16.0 * scale));
     let theme = Theme::global_mut(cx);
     theme.font_size = px(14.0 * scale);

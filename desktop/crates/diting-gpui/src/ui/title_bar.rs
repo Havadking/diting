@@ -13,7 +13,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::DitingPalette;
+use crate::theme::{ui_scale, DitingPalette};
 
 pub enum TopBarAction {
     SwitchView(AppView),
@@ -27,9 +27,7 @@ pub enum TopBarAction {
     ToggleDefaultExpanded,
     ClearFeed,
     CycleTheme,
-    ZoomOut,
-    ZoomReset,
-    ZoomIn,
+    ToggleFontPanel,
     ToggleAlwaysOnTop,
     OpenSettings,
 }
@@ -48,6 +46,9 @@ pub struct TopBarProps<'a> {
     pub default_expanded: bool,
     pub theme_mode: ThemeMode,
     pub ui_zoom: u16,
+    pub ui_font_size: u16,
+    pub body_font_size: u16,
+    pub font_panel_open: bool,
     pub always_on_top: bool,
     pub palette: &'a DitingPalette,
 }
@@ -64,6 +65,11 @@ pub fn render_title_bar(
     on_action: impl Fn(TopBarAction, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let p = props.palette;
+    let u_scale = ui_scale(props.ui_zoom, props.ui_font_size);
+    let btn_px = px((12.0 * u_scale).clamp(10.0, 20.0));
+    let brand_px = px((16.0 * u_scale).clamp(14.0, 24.0));
+    let bar_h = px((38.0 * u_scale).clamp(36.0, 52.0));
+
     let on_run = on_action.clone();
     let on_v_feed = on_action.clone();
     let on_v_sum = on_action.clone();
@@ -76,9 +82,7 @@ pub fn render_title_bar(
     let on_exp = on_action.clone();
     let on_clr_feed = on_action.clone();
     let on_theme = on_action.clone();
-    let on_zo = on_action.clone();
-    let on_zr = on_action.clone();
-    let on_zi = on_action.clone();
+    let on_font_panel = on_action.clone();
     let on_top = on_action.clone();
     let on_settings = on_action.clone();
 
@@ -95,7 +99,7 @@ pub fn render_title_bar(
                 .px(px(6.0))
                 .py(px(2.0))
                 .rounded_sm()
-                .text_size(px(12.0))
+                .text_size(btn_px)
                 .cursor_pointer()
                 .bg(if active {
                     p.accent_soft
@@ -118,7 +122,7 @@ pub fn render_title_bar(
             .px(px(5.5))
             .py(px(2.0))
             .rounded_sm()
-            .text_size(px(12.0))
+            .text_size(btn_px)
             .cursor_pointer()
             .bg(if active {
                 p.accent_soft
@@ -181,7 +185,7 @@ pub fn render_title_bar(
 
     h_flex()
         .w_full()
-        .h(px(38.0))
+        .h(bar_h)
         .flex_shrink_0()
         .pl_3()
         .items_center()
@@ -202,7 +206,7 @@ pub fn render_title_bar(
                         .items_center()
                         .font_family("Diting Serif")
                         .font_weight(FontWeight::BOLD)
-                        .text_size(px(16.0))
+                        .text_size(brand_px)
                         .text_color(p.ink)
                         .window_control_area(WindowControlArea::Drag)
                         .child("谛听"),
@@ -255,7 +259,7 @@ pub fn render_title_bar(
                                 .px(px(8.0))
                                 .py(px(2.0))
                                 .rounded_sm()
-                                .text_size(px(12.0))
+                                .text_size(btn_px)
                                 .cursor_pointer()
                                 .bg(if props.active_view == AppView::Feed {
                                     p.card
@@ -283,7 +287,7 @@ pub fn render_title_bar(
                                 .px(px(8.0))
                                 .py(px(2.0))
                                 .rounded_sm()
-                                .text_size(px(12.0))
+                                .text_size(btn_px)
                                 .cursor_pointer()
                                 .bg(if props.active_view == AppView::Summary {
                                     p.card
@@ -311,7 +315,7 @@ pub fn render_title_bar(
                                 .px(px(8.0))
                                 .py(px(2.0))
                                 .rounded_sm()
-                                .text_size(px(12.0))
+                                .text_size(btn_px)
                                 .cursor_pointer()
                                 .bg(if props.active_view == AppView::Mine {
                                     p.card
@@ -386,7 +390,7 @@ pub fn render_title_bar(
                             .px(px(6.0))
                             .py(px(2.0))
                             .rounded_sm()
-                            .text_size(px(12.0))
+                            .text_size(btn_px)
                             .cursor_pointer()
                             .flex_shrink_0()
                             .bg(if props.date_label.is_some() {
@@ -463,54 +467,15 @@ pub fn render_title_bar(
                     props.always_on_top,
                     Box::new(move |w, cx| on_top(TopBarAction::ToggleAlwaysOnTop, w, cx)),
                 ))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .px(px(4.0))
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(p.line)
-                        .child(
-                            div()
-                                .id("btn-zoom-out")
-                                .px(px(4.0))
-                                .text_size(px(12.0))
-                                .text_color(p.ink_2)
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(p.ink))
-                                .on_click(move |_, w, cx| {
-                                    on_zo(TopBarAction::ZoomOut, w, cx);
-                                })
-                                .child("−"),
-                        )
-                        .child(
-                            div()
-                                .id("btn-zoom-reset")
-                                .px(px(4.0))
-                                .font_family("JetBrains Mono")
-                                .text_size(px(12.0))
-                                .text_color(p.ink_2)
-                                .cursor_pointer()
-                                .on_click(move |_, w, cx| {
-                                    on_zr(TopBarAction::ZoomReset, w, cx);
-                                })
-                                .child(format!("{}%", props.ui_zoom)),
-                        )
-                        .child(
-                            div()
-                                .id("btn-zoom-in")
-                                .px(px(4.0))
-                                .text_size(px(12.0))
-                                .text_color(p.ink_2)
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(p.ink))
-                                .on_click(move |_, w, cx| {
-                                    on_zi(TopBarAction::ZoomIn, w, cx);
-                                })
-                                .child("+"),
-                        ),
-                )
+                .child(make_tool_btn(
+                    "btn-font-panel",
+                    "字号".to_string(),
+                    props.font_panel_open
+                        || props.ui_zoom != 100
+                        || props.ui_font_size != diting_core::ui_prefs::UI_FONT_DEFAULT
+                        || props.body_font_size != diting_core::ui_prefs::BODY_FONT_DEFAULT,
+                    Box::new(move |w, cx| on_font_panel(TopBarAction::ToggleFontPanel, w, cx)),
+                ))
                 .child(make_tool_btn(
                     "btn-settings",
                     "设置".to_string(),
