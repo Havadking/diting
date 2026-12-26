@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>谛听 · 方案 D 类型筛选控件精修 Demo</title>
+  <style>
+    @font-face {
+      font-family: "Diting Serif";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("data:font/woff2;base64,d09GMgABAAAAAAU4ABEAAAAACMAAAATcAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGx4cQAZgP1NUQVQqAEQRCAqGZIUyCwoAATYCJAMOBCAFhBgHIAwHFyQYChvaBsjEh6fTen9mgp2JKqcS072S2Kycrpjbg1Qc0dsz8vencihXwPoE4D+TvHTamotwAc+BxaJUwDuMXVxGEwgAFqbMERITl5IJIRgQh0Zj0xI5DAMffutU0dfeCLua9qoG2NWWNdfBrqGsuQx2jWWdzbCrP9T2OEN/Qj0MHkDNU7lITXZNSDG8iE+EoihokhwmJ5w+CpHxin78QbxCEQ855IsmdKtmFrQwI8S8lE8E+WGKot6pXs4HAYFwhqBrt5iC6qmp7SQhUKk0iC71cPdoGKBrmenaTgYeyC2EMD8tz3RZNJkz9Ss0n1ze7tjtge7EEtFoIF2hBsJuE4BIAZJbg+QKvH8SAaQMTdO0SKAtFosZzlgs4cQMx3GshBUxWQItfn2NpKpK0CutrubXdIhzxi4+8IieUsmKcjhG+TzL9hOSxVKjm5ubm5n6Ozs7O6QmS6m2U29uZuq/tLPTSEgWB5YZvaBm2RI2I0up0qWUKjXLZnNgB57Zunrs/jtOJ7ad8qKzlEpdjJ56PubICf0D5+zI2P6NDW6BkMpRlZplaUKyxBBlX926YaN61vjIdfvzt43LlEpdalSlZlleRUaW0ubCpo3+0ZMnDThISM3YxQce0FOyEmNx6QuvXD12/x2nk9vGZUoVe2EzgD25Y9F5fmcnWO/Q5mZIiS2VqTh+6opu9kOXCW2SkaVU2RiAJflbW0+cuqB2OnLrSacssMYVPbvy3RXT0EODRU+EHvJyfKpgMPRQ0RNeoYfAu2sZdg/2uqZ/L/iKu/2kbq8Fbe+mL33Kh7WddNPWC9zTZdkZ3dhSmmU7G+Wf3uc4JV5MrFwcbOu2rP16SGdeHEk7t/f5NPq/UuuBNvdxsylH/toJI+2XGtnEpszYpE/fpb+/rK0zMXbT7CYs38r9PNqy7pDRx+0wjrb56LublUnWuzcftP08tFIYX9DQkiHFx+mRPJnWtl4Y7/oxfVmZK1pcws1iKu6GUckVQUnO8zUbeezHAXvL+Q//9BPvsUU9PX9iN1teNPdGVJTX9Q2PkRKLAFOB6fMSlBoXfRduEDX4cKhx+XXps/x9MbY6im/3WRiYaA0kxJlIN7RrcpKKkpKcivz/y/3SOzE2b8Uj5tozlY4ht7synlP0a+vKVKbeJYrYgrZZx8Z0HxLDKVysZdfVq03f5en3/Wt2axEAAHL3jz+zqalHiTTkNyFN77JpfPrcqYfdd7vtH/0r/ucu1yyQgID/FvDL/5EZ+f9TgLv/X/F/0VzzOyAY9ZGsxN8AdEfCoCzPUPUI/zlGai4Ww2/PzuzB3lwSFeoJjImDnoKQyPU0QvC5noENHtfzUIzyGB9y9KGTwA+iMCEQvXaEQLe/czmoQh1qUItOs7kTrehAENwZuQUnq9CMaqa9GZ1oRB0qUs87UAU3tKAdNUhDCzrl5gxUoR11qGbOR8MVUWhBIyqRnSd3sKiHz+Twghs84AFvuCIBnghGbWuoKJO7WcGTmMXBaEIZGjBCyWpUoReR9uDXBxt5Uc6CnBXlY0bbXjwUUCAewTNn7oRjpB1QAcf5lHvAE/5w9Z1e8IHlkahEC8rna3XYW8JAj+53Q1k5uK0/2QR3OGKVviGbNPfCC9qr+4lm6gazBCID+fV/0WXUaqT/RY28YDKBpaBbYQZDAA==") format("woff2");
+      unicode-range: U+542C, U+8C1B;
+    }
+    @font-face {
+      font-family: "Diting Mono";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("data:font/woff2;base64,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") format("woff2");
+    }
+
+    :root {
+      --font: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --serif: "Diting Serif", "Noto Serif SC", "Songti SC", "SimSun", serif;
+      --mono: "Diting Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+      --stage-bg: #dfe3ea;
+      --stage-bar: rgba(255, 255, 255, 0.90);
+      --stage-line: rgba(15, 23, 42, 0.10);
+
+      --float-canvas: #e9edf3;
+      --bg: #f3f4f7;
+      --card: #ffffff;
+      --hover: rgba(15, 23, 42, 0.055);
+      --hover-strong: rgba(15, 23, 42, 0.095);
+      --line: rgba(15, 23, 42, 0.085);
+      --line-strong: rgba(15, 23, 42, 0.16);
+      --ink: #181c24;
+      --ink-2: #4a5262;
+      --ink-3: #868e9e;
+      --accent: #1772b4;
+      --accent-soft: #e6f0f9;
+      --accent-ring: rgba(23, 114, 180, 0.26);
+      --stock-red: #d9383a;
+      --ok: #1ba784;
+      --ok-soft: rgba(27, 167, 132, 0.12);
+      --shadow-win: 0 16px 42px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-pop: 0 14px 34px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+
+      /* Refined 4 distinct semantic hues (separated amber & plum instead of two browns) */
+      --k-post-fg: #0b875b; --k-post-bg: rgba(11, 135, 91, 0.11); --k-post-bd: rgba(11, 135, 91, 0.22);
+      --k-reply-fg: #1d5fd6; --k-reply-bg: rgba(29, 95, 214, 0.10); --k-reply-bd: rgba(29, 95, 214, 0.22);
+      --k-repost-fg: #c26a0a; --k-repost-bg: rgba(194, 106, 10, 0.11); --k-repost-bd: rgba(194, 106, 10, 0.22);
+      --k-append-fg: #7c4dff; --k-append-bg: rgba(124, 77, 255, 0.10); --k-append-bd: rgba(124, 77, 255, 0.22);
+
+      color-scheme: light;
+    }
+
+    :root[data-theme="dark"] {
+      --stage-bg: #080a0e;
+      --stage-bar: rgba(20, 24, 32, 0.92);
+      --stage-line: rgba(255, 255, 255, 0.09);
+
+      --float-canvas: #0c0f15;
+      --bg: #12161e;
+      --card: #1a1f29;
+      --hover: rgba(255, 255, 255, 0.065);
+      --hover-strong: rgba(255, 255, 255, 0.115);
+      --line: rgba(255, 255, 255, 0.085);
+      --line-strong: rgba(255, 255, 255, 0.17);
+      --ink: #e8ebf1;
+      --ink-2: #b2b9c7;
+      --ink-3: #768094;
+      --accent: #5aa3e0;
+      --accent-soft: #1d2f42;
+      --accent-ring: rgba(90, 163, 224, 0.34);
+      --stock-red: #f26161;
+      --ok: #3fc39e;
+      --ok-soft: rgba(63, 195, 158, 0.15);
+      --shadow-win: 0 20px 54px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.09);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+
+      --k-post-fg: #4fd39c; --k-post-bg: rgba(79, 211, 156, 0.14); --k-post-bd: rgba(79, 211, 156, 0.28);
+      --k-reply-fg: #7eb0ff; --k-reply-bg: rgba(126, 176, 255, 0.14); --k-reply-bd: rgba(126, 176, 255, 0.28);
+      --k-repost-fg: #f3aa58; --k-repost-bg: rgba(243, 170, 88, 0.14); --k-repost-bd: rgba(243, 170, 88, 0.28);
+      --k-append-fg: #b694ff; --k-append-bg: rgba(182, 148, 255, 0.15); --k-append-bd: rgba(182, 148, 255, 0.28);
+
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font: 14px/1.5 var(--font);
+      background: var(--stage-bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { background: none; border: 0; padding: 0; cursor: pointer; }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    svg { display: block; flex-shrink: 0; }
+
+    /* ===== Top Control Bar ===== */
+    .stage-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 24px;
+      background: var(--stage-bar);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--stage-line);
+      flex-wrap: wrap;
+    }
+    .stage-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+    .stage-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      background: var(--hover);
+      border: 1px solid var(--line);
+    }
+    .seg-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--card);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* ===== Stage Layout ===== */
+    .stage {
+      padding: 24px 24px 56px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+    }
+    .variant-block {
+      width: 1220px;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .variant-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 0 4px;
+    }
+    .variant-head h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .variant-head .tag {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    /* ===== Scheme D Window Frame ===== */
+    .win-d {
+      border-radius: 11px;
+      overflow: hidden;
+      background: var(--float-canvas);
+      border: 1px solid var(--line-strong);
+      box-shadow: var(--shadow-win);
+    }
+    .tb-d {
+      height: 50px;
+      display: flex;
+      align-items: center;
+      padding: 6px 4px 6px 14px;
+      gap: 10px;
+    }
+    .brand-word {
+      font-family: var(--serif);
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: 0.08em;
+      line-height: 1;
+      user-select: none;
+    }
+    .tb-d-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 9px 0 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink-2);
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px var(--ok-soft);
+    }
+
+    .tb-d-island {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 6px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+    }
+    .nav-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .nav-seg button {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .nav-seg button:hover { color: var(--ink); }
+    .nav-seg button[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .v-sep {
+      width: 1px;
+      height: 15px;
+      background: var(--line-strong);
+      flex-shrink: 0;
+      margin: 0 2px;
+    }
+    .search-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: 184px;
+      height: 26px;
+      padding: 0 8px 0 9px;
+      border-radius: 7px;
+      background: var(--bg);
+      transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
+    }
+    .search-box:focus-within {
+      width: 224px;
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+    .search-box .s-ic { color: var(--ink-3); }
+    .search-box input {
+      border: 0;
+      outline: 0;
+      background: transparent;
+      width: 100%;
+      min-width: 0;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+    .search-box input::placeholder { color: var(--ink-3); }
+    .search-box .s-kbd {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-3);
+      padding: 0 4px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--card);
+    }
+
+    .date-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .date-btn:hover { background: var(--hover); color: var(--ink); }
+    .date-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+    .drag-spacer { flex: 1; min-width: 16px; height: 100%; }
+
+    .tb-d-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 36px;
+      padding: 0 4px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 28px;
+      min-block-size: 28px;
+      border-radius: 7px;
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .icon-btn:hover { background: var(--hover); color: var(--ink); }
+    .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+    .win-ctrls {
+      display: flex;
+      align-items: center;
+      height: 36px;
+      gap: 2px;
+      padding-right: 4px;
+      flex-shrink: 0;
+    }
+    .win-ctrl {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-2);
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .win-ctrl:hover { background: var(--hover-strong); color: var(--ink); }
+    .win-ctrl.close:hover { background: #e81123; color: #fff; }
+
+    /* Market Strip inside Scheme D */
+    .mkt-d-wrap {
+      padding: 0 10px 10px;
+    }
+    .mkt-d {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .mkt-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      height: 100%;
+      border-right: 1px solid var(--line);
+    }
+    .mkt-seg.tail { margin-left: auto; border-right: 0; color: var(--ink-3); font-family: var(--mono); }
+    .mkt-idx { display: inline-flex; align-items: baseline; gap: 5px; }
+    .mkt-idx .nm { color: var(--ink-3); font-size: 11.5px; }
+    .mkt-idx .px { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ok); opacity: 0.78; }
+    .mkt-idx .chg { font-family: var(--mono); font-size: 11.5px; color: var(--ok); opacity: 0.78; }
+    .mkt-idx.up .chg { color: var(--stock-red); }
+    .mkt-vol .lb { color: var(--ink-3); font-size: 11.5px; }
+    .mkt-vol .val { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+    .mkt-vol .delta { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+
+    /* =====================================================================
+       5 REFINED FILTER VARIANTS
+       ===================================================================== */
+
+    /* ----- D1: 无框纯字 + 底部 2px 极细语义条 ----- */
+    .flt-d1 {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .flt-d1 button {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 26px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink);
+      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .flt-d1 button::after {
+      content: "";
+      position: absolute;
+      left: 7px;
+      right: 7px;
+      bottom: 2px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--kfg);
+      opacity: 0.85;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+    }
+    .flt-d1 button:hover { background: var(--hover); }
+    .flt-d1 button[aria-pressed="false"] {
+      color: var(--ink-3);
+      font-weight: 400;
+      opacity: 0.58;
+    }
+    .flt-d1 button[aria-pressed="false"]::after {
+      transform: scaleX(0);
+      opacity: 0;
+    }
+    .flt-d1 button[aria-pressed="false"]:hover { opacity: 0.9; }
+
+    /* ----- D2: 一体化连体轨道（零彩点，原生分段语言） ----- */
+    .flt-d2 {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 26px;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg);
+    }
+    .flt-d2 button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 22px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--card);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+    }
+    :root[data-theme="dark"] .flt-d2 button {
+      background: rgba(255, 255, 255, 0.11);
+      box-shadow: none;
+    }
+    .flt-d2 button[aria-pressed="false"] {
+      background: transparent;
+      box-shadow: none;
+      color: var(--ink-3);
+      font-weight: 400;
+      opacity: 0.65;
+    }
+    .flt-d2 button[aria-pressed="false"]:hover {
+      background: var(--hover);
+      color: var(--ink-2);
+      opacity: 1;
+    }
+
+    /* ----- D3: 柔和淡彩微印章（24×24，无圆点，4 色拉明区分） ----- */
+    .flt-d3 {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .flt-d3 button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--kfg);
+      background: var(--kbg);
+      border: 1px solid var(--kbd);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .flt-d3 button:hover { filter: brightness(0.96); }
+    :root[data-theme="dark"] .flt-d3 button:hover { filter: brightness(1.12); }
+    .flt-d3 button[aria-pressed="false"] {
+      background: transparent;
+      border-color: var(--line);
+      color: var(--ink-3);
+      font-weight: 400;
+      opacity: 0.62;
+    }
+    .flt-d3 button[aria-pressed="false"]:hover {
+      border-color: var(--line-strong);
+      color: var(--ink-2);
+      opacity: 1;
+      filter: none;
+    }
+
+    /* ----- D4: 收纳式筛选胶囊（默认极简，筛选时显现标签） ----- */
+    .flt-d4-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      background: transparent;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .flt-d4-btn:hover { background: var(--hover); color: var(--ink); }
+    .flt-d4-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .flt-d4-btn .badge {
+      font-size: 11px;
+      padding: 0 5px;
+      height: 17px;
+      line-height: 17px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* ----- D5: 智能静默反差态（全选时不抢戏，筛选时保留项高亮） ----- */
+    .flt-d5 {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .flt-d5 button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+      background: transparent;
+      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .flt-d5 button:hover { background: var(--hover); color: var(--ink); }
+    /* When user is actively filtering (subset selected), kept items light up cleanly */
+    .flt-d5.is-filtered button[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .flt-d5.is-filtered button[aria-pressed="false"] {
+      color: var(--ink-3);
+      opacity: 0.45;
+    }
+    .flt-d5.is-filtered button[aria-pressed="false"]:hover {
+      opacity: 0.85;
+      background: var(--hover);
+    }
+
+    /* ===== Filter Popover for D4 ===== */
+    .pop-panel[popover] {
+      margin: 0;
+      padding: 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: var(--shadow-pop);
+      min-width: 196px;
+    }
+    .pop-panel[popover]:not(:popover-open) { display: none; }
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+    }
+    .pop-head button {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .pop-head button:hover { text-decoration: underline; }
+    .pop-check {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 7px 8px;
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--ink);
+      transition: background-color 120ms ease;
+    }
+    .pop-check:hover { background: var(--hover); }
+    .pop-check .left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pop-check .mini-stamp {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--kfg);
+      background: var(--kbg);
+    }
+    .pop-check .tick {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1.5px solid var(--line-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: transparent;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .pop-check[aria-checked="true"] .tick {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* Zoom helper */
+    .stage.zoomed .tb-d-island {
+      transform: scale(1.18);
+      transform-origin: left center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="stage-nav" aria-label="方案 D 筛选控件对比控制">
+    <div class="stage-title">方案 D · 类型筛选（帖 / 评 / 转 / 追）5 版精修对比</div>
+    <div class="stage-controls">
+      <div class="seg-group" role="group" aria-label="筛选状态预设">
+        <button class="seg-btn" data-preset="all" aria-pressed="true">默认全选（4/4）</button>
+        <button class="seg-btn" data-preset="partial" aria-pressed="false">已筛选（仅看 帖·追）</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="主题">
+        <button class="seg-btn" data-theme-set="light" aria-pressed="true">浅色</button>
+        <button class="seg-btn" data-theme-set="dark" aria-pressed="false">深色</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="放大查看">
+        <button class="seg-btn" data-zoom="false" aria-pressed="true">100%</button>
+        <button class="seg-btn" data-zoom="true" aria-pressed="false">放大浮岛</button>
+      </div>
+    </div>
+  </nav>
+
+  <main id="stage" class="stage"></main>
+
+  <div id="pop-d4-filter" class="pop-panel" popover="auto" role="dialog" aria-label="筛选动态类型"></div>
+
+  <script>
+    const IC = {
+      search: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+      calendar: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2.5"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+      filter: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/></svg>`,
+      check: `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`,
+      chart: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg>`,
+      volOn: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.5a9.5 9.5 0 0 1 0 13"/></svg>`,
+      pin: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"/></svg>`,
+      sliders: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>`,
+      settings: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+      winMin: `<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><line x1="0" y1="5" x2="10" y2="5"/></svg>`,
+      winMax: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="0.5"/></svg>`,
+      winClose: `<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><line x1="1" y1="1" x2="9" y2="9"/><line x1="9" y1="1" x2="1" y2="9"/></svg>`,
+    };
+
+    const KINDS = [
+      { key: "发帖", short: "帖", fg: "var(--k-post-fg)", bg: "var(--k-post-bg)", bd: "var(--k-post-bd)" },
+      { key: "评论", short: "评", fg: "var(--k-reply-fg)", bg: "var(--k-reply-bg)", bd: "var(--k-reply-bd)" },
+      { key: "转发", short: "转", fg: "var(--k-repost-fg)", bg: "var(--k-repost-bg)", bd: "var(--k-repost-bd)" },
+      { key: "追加", short: "追", fg: "var(--k-append-fg)", bg: "var(--k-append-bg)", bd: "var(--k-append-bd)" },
+    ];
+
+    const VARIANTS = [
+      { id: "d1", title: "D1 · 极简纯字 + 底部 2px 语义微线", tag: "去掉灰框和彩点，最轻盈克制" },
+      { id: "d2", title: "D2 · 一体化连体轨道（无彩点）", tag: "4 合 1 柔和底槽，与导航语言统一" },
+      { id: "d3", title: "D3 · 柔和淡彩微印章（24×24）", tag: "去掉圆点，拉明 4 色色相，最省宽度" },
+      { id: "d4", title: "D4 · 收纳式筛选胶囊（Popover 勾选）", tag: "默认收束为极简漏斗，筛选时显现标签" },
+      { id: "d5", title: "D5 · 智能静默反差态（Filter-First）", tag: "全选时静默不抢戏，筛选时保留项高亮" },
+    ];
+
+    const state = {
+      theme: "light",
+      zoomed: false,
+      kindOff: new Set(),
+    };
+
+    function isFiltered() {
+      return state.kindOff.size > 0;
+    }
+
+    function renderFilter(id) {
+      if (id === "d1") {
+        return `
+          <div class="flt-d1" role="group" aria-label="类型筛选 D1">
+            ${KINDS.map(k => {
+              const on = !state.kindOff.has(k.key);
+              return `<button type="button" data-toggle="${k.key}" aria-pressed="${on}" title="${k.key}" style="--kfg:${k.fg}">${k.short}</button>`;
+            }).join("")}
+          </div>
+        `;
+      }
+      if (id === "d2") {
+        return `
+          <div class="flt-d2" role="group" aria-label="类型筛选 D2">
+            ${KINDS.map(k => {
+              const on = !state.kindOff.has(k.key);
+              return `<button type="button" data-toggle="${k.key}" aria-pressed="${on}" title="${k.key}">${k.short}</button>`;
+            }).join("")}
+          </div>
+        `;
+      }
+      if (id === "d3") {
+        return `
+          <div class="flt-d3" role="group" aria-label="类型筛选 D3">
+            ${KINDS.map(k => {
+              const on = !state.kindOff.has(k.key);
+              return `<button type="button" data-toggle="${k.key}" aria-pressed="${on}" title="${k.key}" style="--kfg:${k.fg};--kbg:${k.bg};--kbd:${k.bd}">${k.short}</button>`;
+            }).join("")}
+          </div>
+        `;
+      }
+      if (id === "d4") {
+        const activeList = KINDS.filter(k => !state.kindOff.has(k.key)).map(k => k.short);
+        const filtered = isFiltered();
+        const badgeText = activeList.length === 0 ? "0" : activeList.join("·");
+        return `
+          <button type="button" class="flt-d4-btn ${filtered ? "active" : ""}" data-open-d4 aria-pressed="${filtered}" title="按动态类型筛选">
+            ${IC.filter}
+            <span>类型</span>
+            ${filtered ? `<span class="badge">${badgeText}</span>` : ""}
+          </button>
+        `;
+      }
+      if (id === "d5") {
+        return `
+          <div class="flt-d5 ${isFiltered() ? "is-filtered" : ""}" role="group" aria-label="类型筛选 D5">
+            ${KINDS.map(k => {
+              const on = !state.kindOff.has(k.key);
+              return `<button type="button" data-toggle="${k.key}" aria-pressed="${on}" title="${k.key}">${k.short}</button>`;
+            }).join("")}
+          </div>
+        `;
+      }
+      return "";
+    }
+
+    function renderWindow(v) {
+      return `
+        <section class="variant-block" aria-label="${v.title}">
+          <div class="variant-head">
+            <h2>${v.title}</h2>
+            <span class="tag">${v.tag}</span>
+          </div>
+          <div class="win-d">
+            <header class="tb-d">
+              <div class="tb-d-brand">
+                <span class="brand-word">谛听</span>
+                <span class="status-pill"><span class="status-dot"></span><span>监控中</span></span>
+              </div>
+
+              <div class="tb-d-island">
+                <div class="nav-seg" role="tablist">
+                  <button type="button" role="tab" aria-selected="true">动态</button>
+                  <button type="button" role="tab" aria-selected="false">日报</button>
+                  <button type="button" role="tab" aria-selected="false">我的</button>
+                </div>
+                <span class="v-sep" role="separator" aria-orientation="vertical"></span>
+                <label class="search-box">
+                  <span class="s-ic">${IC.search}</span>
+                  <input type="text" placeholder="搜索历史…" aria-label="搜索历史">
+                  <span class="s-kbd">/</span>
+                </label>
+                <span class="v-sep" role="separator" aria-orientation="vertical"></span>
+                ${renderFilter(v.id)}
+                <span class="v-sep" role="separator" aria-orientation="vertical"></span>
+                <button type="button" class="date-btn" aria-pressed="false" title="按日期筛选">
+                  ${IC.calendar}<span>日期</span>
+                </button>
+              </div>
+
+              <div class="drag-spacer"></div>
+
+              <div class="tb-d-dock" role="toolbar" aria-label="快捷工具">
+                <button type="button" class="icon-btn" aria-pressed="true" title="大盘行情条">${IC.chart}</button>
+                <button type="button" class="icon-btn" aria-pressed="true" title="声音提示：开">${IC.volOn}</button>
+                <button type="button" class="icon-btn" aria-pressed="false" title="窗口置顶">${IC.pin}</button>
+                <span class="v-sep" role="separator" aria-orientation="vertical"></span>
+                <button type="button" class="icon-btn" aria-pressed="false" title="显示与排版">${IC.sliders}</button>
+                <button type="button" class="icon-btn" title="设置">${IC.settings}</button>
+              </div>
+
+              <div class="win-ctrls" aria-label="窗口控制">
+                <button type="button" class="win-ctrl" aria-label="最小化">${IC.winMin}</button>
+                <button type="button" class="win-ctrl" aria-label="最大化">${IC.winMax}</button>
+                <button type="button" class="win-ctrl close" aria-label="关闭">${IC.winClose}</button>
+              </div>
+            </header>
+
+            <div class="mkt-d-wrap">
+              <div class="mkt-d">
+                <div class="mkt-seg" style="color:var(--ink-3)">● 休市</div>
+                <div class="mkt-seg">
+                  <span class="mkt-idx"><span class="nm">上证</span><span class="px">3557.74</span><span class="chg">-0.72%</span></span>
+                  <span class="mkt-idx"><span class="nm">深成</span><span class="px">10310.05</span><span class="chg">-1.60%</span></span>
+                  <span class="mkt-idx"><span class="nm">创业板</span><span class="px">2189.33</span><span class="chg">-2.18%</span></span>
+                  <span class="mkt-idx"><span class="nm">沪深300</span><span class="px">3902.84</span><span class="chg">-0.68%</span></span>
+                </div>
+                <div class="mkt-seg mkt-vol">
+                  <span class="lb">两市</span><span class="val">1.23万亿</span><span class="delta">平量 +282亿 (+2.4%)</span>
+                </div>
+                <div class="mkt-seg">
+                  <span class="mkt-idx up"><span class="nm">KOSPI</span><span class="chg">+0.44%</span></span>
+                </div>
+                <div class="mkt-seg tail">18:47:32</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderD4Popover() {
+      const pop = document.getElementById("pop-d4-filter");
+      pop.innerHTML = `
+        <div class="pop-head">
+          <span>动态类型</span>
+          <button type="button" data-select-all>全部显示</button>
+        </div>
+        ${KINDS.map(k => {
+          const on = !state.kindOff.has(k.key);
+          return `
+            <button type="button" class="pop-check" role="menuitemcheckbox" aria-checked="${on}" data-toggle="${k.key}">
+              <span class="left">
+                <span class="mini-stamp" style="--kfg:${k.fg};--kbg:${k.bg}">${k.short}</span>
+                <span>${k.key}</span>
+              </span>
+              <span class="tick">${IC.check}</span>
+            </button>
+          `;
+        }).join("")}
+      `;
+    }
+
+    function openD4Popover(trigger) {
+      const pop = document.getElementById("pop-d4-filter");
+      renderD4Popover();
+      if (pop.matches(":popover-open")) {
+        pop.hidePopover();
+        return;
+      }
+      pop.showPopover();
+      const r = trigger.getBoundingClientRect();
+      pop.style.position = "fixed";
+      pop.style.top = `${Math.round(r.bottom + 8)}px`;
+      pop.style.left = `${Math.round(Math.min(r.left, window.innerWidth - 210))}px`;
+    }
+
+    function render() {
+      document.documentElement.setAttribute("data-theme", state.theme);
+      const stage = document.getElementById("stage");
+      stage.classList.toggle("zoomed", state.zoomed);
+      stage.innerHTML = VARIANTS.map(renderWindow).join("");
+
+      const allSelected = state.kindOff.size === 0;
+      document.querySelectorAll("[data-preset]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.preset === (allSelected ? "all" : "partial")));
+      });
+      document.querySelectorAll("[data-theme-set]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.themeSet === state.theme));
+      });
+      document.querySelectorAll("[data-zoom]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.zoom === String(state.zoomed)));
+      });
+      if (document.getElementById("pop-d4-filter").matches(":popover-open")) {
+        renderD4Popover();
+      }
+    }
+
+    document.addEventListener("click", (e) => {
+      const preset = e.target.closest("[data-preset]");
+      if (preset) {
+        state.kindOff.clear();
+        if (preset.dataset.preset === "partial") {
+          state.kindOff.add("评论");
+          state.kindOff.add("转发");
+        }
+        render();
+        return;
+      }
+      const themeBtn = e.target.closest("[data-theme-set]");
+      if (themeBtn) {
+        state.theme = themeBtn.dataset.themeSet;
+        render();
+        return;
+      }
+      const zoomBtn = e.target.closest("[data-zoom]");
+      if (zoomBtn) {
+        state.zoomed = zoomBtn.dataset.zoom === "true";
+        render();
+        return;
+      }
+      const openD4 = e.target.closest("[data-open-d4]");
+      if (openD4) {
+        openD4Popover(openD4);
+        return;
+      }
+      if (e.target.closest("[data-select-all]")) {
+        state.kindOff.clear();
+        render();
+        return;
+      }
+      const tog = e.target.closest("[data-toggle]");
+      if (tog) {
+        const k = tog.dataset.toggle;
+        if (state.kindOff.has(k)) state.kindOff.delete(k);
+        else state.kindOff.add(k);
+        render();
+      }
+    });
+
+    const params = new URLSearchParams(location.search);
+    if (["light", "dark"].includes(params.get("theme"))) state.theme = params.get("theme");
+    if (params.get("preset") === "partial") {
+      state.kindOff.add("评论");
+      state.kindOff.add("转发");
+    }
+    render();
+    if (params.get("pop") === "d4") {
+      const btn = document.querySelector("[data-open-d4]");
+      if (btn) openD4Popover(btn);
+    }
+  </script>
+</body>
+</html>
