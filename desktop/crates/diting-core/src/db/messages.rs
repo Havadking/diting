@@ -1,7 +1,9 @@
 //! `messages` 表读写、二元游标翻页与 FTS5 + LIKE 混合全文检索。
 
 use chrono::Local;
-use rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Row};
+use rusqlite::{
+    params, params_from_iter, types::Value as SqlValue, Connection, OptionalExtension, Row,
+};
 
 use crate::db::Database;
 use crate::error::AppResult;
@@ -203,6 +205,62 @@ impl Database {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows.reverse();
             Ok(rows)
+        })
+    }
+
+    /// 按指定用户名集合读取最近或严格早于 `(before_time, before_key)` 的 `limit` 条动态。
+    /// 返回 `(items_asc, has_more)`，`items_asc` 按 `(time, key)` 升序排列。
+    pub fn load_messages_for_names(
+        &self,
+        names: &[String],
+        before_time: Option<&str>,
+        before_key: Option<&str>,
+        limit: usize,
+    ) -> AppResult<(Vec<MessageEntry>, bool)> {
+        if names.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let lim = limit.clamp(1, 1000);
+        let fetch_lim = (lim + 1) as i64;
+        self.with_reader(|conn| {
+            let mut sql = format!("SELECT {} FROM messages WHERE name IN (", SELECT_COLS);
+            let mut values: Vec<SqlValue> = Vec::with_capacity(names.len() + 4);
+            for (idx, name) in names.iter().enumerate() {
+                if idx > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push_str(&format!("?{}", idx + 1));
+                values.push(SqlValue::Text(name.clone()));
+            }
+            sql.push(')');
+
+            if let Some(bt) = before_time.filter(|s| !s.is_empty()) {
+                let bk = before_key
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("\u{ffff}");
+                let p_time = values.len() + 1;
+                let p_key = values.len() + 2;
+                sql.push_str(&format!(
+                    " AND (time < ?{p_time} OR (time = ?{p_time} AND key < ?{p_key}))"
+                ));
+                values.push(SqlValue::Text(bt.to_string()));
+                values.push(SqlValue::Text(bk.to_string()));
+            }
+
+            let p_lim = values.len() + 1;
+            sql.push_str(&format!(" ORDER BY time DESC, key DESC LIMIT ?{p_lim}"));
+            values.push(SqlValue::Integer(fetch_lim));
+
+            let mut stmt = conn.prepare(&sql)?;
+            let mut rows = stmt
+                .query_map(params_from_iter(values.iter()), row_to_entry)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let has_more = rows.len() > lim;
+            if has_more {
+                rows.truncate(lim);
+            }
+            rows.reverse();
+            Ok((rows, has_more))
         })
     }
 
@@ -516,6 +574,71 @@ mod tests {
         assert_eq!(day_rows.len(), 3);
         assert_eq!(db.clear_messages().unwrap(), 4);
         assert_eq!(db.count_messages().unwrap(), 0);
+    }
+
+    #[test]
+    fn load_messages_for_names_single_group_cursor_and_exact_has_more() {
+        let db = Database::open_in_memory().unwrap();
+        let batch = vec![
+            sample_entry("A1", "野人", "2026-01-01 09:00:00", "中际旭创", "野人第一条"),
+            sample_entry("A2", "野人", "2026-01-02 09:00:00", "中际旭创", "野人第二条"),
+            sample_entry("A3", "野人", "2026-01-02 09:00:00", "中际旭创", "野人同秒第三条"),
+            sample_entry("A4", "野人", "2026-01-03 09:00:00", "中际旭创", "野人第四条"),
+            sample_entry("B1", "活跃甲", "2026-06-01 10:00:00", "宁德时代", "活跃甲1"),
+            sample_entry("B2", "活跃甲", "2026-06-02 10:00:00", "宁德时代", "活跃甲2"),
+            sample_entry("C1", "同组乙", "2026-01-02 12:00:00", "贵州茅台", "同组乙1"),
+        ];
+        db.insert_messages_batch(&batch).unwrap();
+
+        // 空集合直接返回空且 has_more=false
+        let (empty, has_more) = db.load_messages_for_names(&[], None, None, 10).unwrap();
+        assert!(empty.is_empty());
+        assert!(!has_more);
+
+        // 不存在的用户
+        let (none, has_more) = db
+            .load_messages_for_names(&["不存在".into()], None, None, 10)
+            .unwrap();
+        assert!(none.is_empty());
+        assert!(!has_more);
+
+        // 单用户首次加载 2 条（应精确拿到 A3, A4，且 has_more=true，完全不含 B/C）
+        let target = vec!["野人".to_string()];
+        let (page1, has_more1) = db.load_messages_for_names(&target, None, None, 2).unwrap();
+        assert_eq!(
+            page1.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(),
+            vec!["A3", "A4"]
+        );
+        assert!(has_more1);
+
+        // 单用户翻页：正好剩 2 条，limit=2 时 has_more 应精确为 false
+        let (page2, has_more2) = db
+            .load_messages_for_names(&target, Some(&page1[0].time), Some(&page1[0].key), 2)
+            .unwrap();
+        assert_eq!(
+            page2.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(),
+            vec!["A1", "A2"]
+        );
+        assert!(!has_more2);
+
+        // 分组（多用户）分页：野人 + 同组乙，不含 活跃甲
+        let group = vec!["野人".to_string(), "同组乙".to_string()];
+        let (g1, g_more1) = db.load_messages_for_names(&group, None, None, 3).unwrap();
+        assert_eq!(
+            g1.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(),
+            vec!["A3", "C1", "A4"]
+        );
+        assert!(g_more1);
+        assert!(g1.iter().all(|e| e.name != "活跃甲"));
+
+        let (g2, g_more2) = db
+            .load_messages_for_names(&group, Some(&g1[0].time), Some(&g1[0].key), 3)
+            .unwrap();
+        assert_eq!(
+            g2.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(),
+            vec!["A1", "A2"]
+        );
+        assert!(!g_more2);
     }
 
     #[test]

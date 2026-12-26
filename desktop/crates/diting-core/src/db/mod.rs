@@ -260,6 +260,7 @@ fn init_schema(conn: &Connection) -> AppResult<bool> {
         "CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(time);
          CREATE INDEX IF NOT EXISTS idx_messages_time_key ON messages(time DESC, key DESC);
          CREATE INDEX IF NOT EXISTS idx_messages_name_time ON messages(name, time);
+         CREATE INDEX IF NOT EXISTS idx_messages_name_time_key ON messages(name, time DESC, key DESC);
          CREATE INDEX IF NOT EXISTS idx_my_replies_time ON my_replies(uid, time);
 
          CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(

@@ -705,6 +705,22 @@ impl MonitorEngine {
         Ok(LoadOlderResp { items, has_more })
     }
 
+    /// 按用户名集合加载最近或更早动态（供单用户 / 单分组独立分页，不污染全局实时流）。
+    pub fn load_older_for_names(
+        &self,
+        names: &[String],
+        before: Option<&str>,
+        before_key: Option<&str>,
+        limit: usize,
+    ) -> AppResult<LoadOlderResp> {
+        let lim = limit.clamp(1, 1000);
+        let (items, has_more) = self
+            .shared
+            .db
+            .load_messages_for_names(names, before, before_key, lim)?;
+        Ok(LoadOlderResp { items, has_more })
+    }
+
     /// 全库全文检索（自动按关键词长度与 FTS5 就绪态走 `trigram` 或 `LIKE`）。
     pub fn search_messages(&self, req: SearchReq) -> AppResult<SearchResp> {
         self.shared.db.search_messages(&req)
@@ -997,6 +1013,30 @@ mod tests {
             .load_older(&first.time, Some(&first.key), 50)
             .unwrap();
         assert!(!older.items.is_empty());
+
+        // 单用户独立分页：只返回目标用户且不影响全局 snapshot
+        let target_user = snap.users[0].name.clone();
+        let scoped1 = engine
+            .load_older_for_names(std::slice::from_ref(&target_user), None, None, 20)
+            .unwrap();
+        assert!(!scoped1.items.is_empty());
+        assert!(scoped1.items.iter().all(|e| e.name == target_user));
+        if scoped1.has_more {
+            let cur = &scoped1.items[0];
+            let scoped2 = engine
+                .load_older_for_names(
+                    std::slice::from_ref(&target_user),
+                    Some(&cur.time),
+                    Some(&cur.key),
+                    20,
+                )
+                .unwrap();
+            assert!(!scoped2.items.is_empty());
+            assert!(scoped2.items.iter().all(|e| e.name == target_user));
+            assert!(scoped2.items.last().unwrap().time <= cur.time);
+        }
+        let snap_after = engine.snapshot(300);
+        assert_eq!(snap_after.items.len(), snap.items.len());
 
         let search = engine
             .search_messages(SearchReq {

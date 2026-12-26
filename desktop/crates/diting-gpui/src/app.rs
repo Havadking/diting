@@ -95,6 +95,40 @@ enum ScrollPolicy {
     AnchorAfterPrepend,
 }
 
+/// 单用户 / 单分组筛选视图的独立范围标识。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FeedScope {
+    User(String),
+    Group(String),
+}
+
+/// 单用户 / 单分组视图的独立分页缓冲（与全局 `items` 与侧栏计数严格解耦）。
+struct ScopedFeedState {
+    scope: FeedScope,
+    names: Vec<String>,
+    items: Vec<MessageEntry>,
+    has_more: bool,
+    loading: bool,
+    seq: u64,
+}
+
+fn merge_sorted_entries(target: &mut Vec<MessageEntry>, incoming: Vec<MessageEntry>) {
+    if incoming.is_empty() {
+        return;
+    }
+    let mut seen: HashSet<String> = target.iter().map(|i| i.key.clone()).collect();
+    let mut added = false;
+    for it in incoming {
+        if seen.insert(it.key.clone()) {
+            target.push(it);
+            added = true;
+        }
+    }
+    if added {
+        target.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
+    }
+}
+
 /// 按全列表真实总条目数比例映射的滚动条句柄。
 ///
 /// 解决 GPUI `ListState` 惰性测量导致刚打开时未渲染条目高度为 0、滑块过长且无法一把拉到顶的问题。
@@ -189,6 +223,8 @@ pub struct DitingApp {
     items: Vec<MessageEntry>,
     has_more: bool,
     older_busy: bool,
+    scoped_feed: Option<ScopedFeedState>,
+    scoped_seq: u64,
     status: StatusPayload,
     users: Vec<UserConfig>,
     groups: Vec<GroupConfig>,
@@ -422,6 +458,8 @@ impl DitingApp {
             items: initial_items,
             has_more: snap.has_more,
             older_busy: false,
+            scoped_feed: None,
+            scoped_seq: 0,
             status: snap.status,
             users: snap.users,
             groups: snap.groups,
@@ -503,6 +541,9 @@ impl DitingApp {
         };
 
         app.rebuild_rows();
+        if let Some(scope) = app.current_filter_scope() {
+            app.activate_scope(Some(scope), cx);
+        }
         app.refresh_summary();
         app.refresh_mine_initial(window, cx);
         app.spawn_engine_event_pump(cx);
@@ -652,11 +693,25 @@ impl DitingApp {
                 self.users = cfg.users;
                 self.groups = cfg.groups;
                 self.config = cfg.config;
+                if let Some(ref scoped) = self.scoped_feed {
+                    let new_names = self.resolve_scope_names(&scoped.scope);
+                    if new_names != scoped.names {
+                        let scope = scoped.scope.clone();
+                        self.activate_scope(Some(scope), cx);
+                        cx.notify();
+                        return;
+                    }
+                }
                 self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
             EngineEvent::Cleared => {
                 self.items.clear();
+                if let Some(ref mut scoped) = self.scoped_feed {
+                    scoped.items.clear();
+                    scoped.has_more = !scoped.names.is_empty();
+                    scoped.loading = false;
+                }
                 self.tray_unread = 0;
                 self.feed_unread = 0;
                 self.rebuild_rows();
@@ -734,21 +789,130 @@ impl DitingApp {
 
     fn merge_entries(&mut self, incoming: Vec<MessageEntry>, _is_new: bool) {
         self.stock_dict.ingest(&incoming);
-        let mut seen: HashSet<String> = self.items.iter().map(|i| i.key.clone()).collect();
-        for it in incoming {
-            if seen.insert(it.key.clone()) {
-                self.items.push(it);
-            }
+        if let Some(ref mut scoped) = self.scoped_feed {
+            let matched: Vec<MessageEntry> = incoming
+                .iter()
+                .filter(|it| scoped.names.iter().any(|n| n == &it.name))
+                .cloned()
+                .collect();
+            merge_sorted_entries(&mut scoped.items, matched);
         }
-        // 时间正序：最旧在上、最新在最下方
-        self.items
-            .sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
+        merge_sorted_entries(&mut self.items, incoming);
+    }
+
+    fn current_filter_scope(&self) -> Option<FeedScope> {
+        if let Some(ref u) = self.prefs.filter.user {
+            Some(FeedScope::User(u.clone()))
+        } else {
+            self.prefs
+                .filter
+                .group
+                .as_ref()
+                .map(|g| FeedScope::Group(g.clone()))
+        }
+    }
+
+    fn resolve_scope_names(&self, scope: &FeedScope) -> Vec<String> {
+        match scope {
+            FeedScope::User(u) => vec![u.clone()],
+            FeedScope::Group(g) => self
+                .users
+                .iter()
+                .filter(|u| {
+                    if u.hidden {
+                        return false;
+                    }
+                    let ug = u.group.as_deref().unwrap_or("");
+                    if g == UNGROUPED_KEY {
+                        ug.is_empty() || !self.groups.iter().any(|cfg| cfg.name == ug)
+                    } else {
+                        ug == g.as_str()
+                    }
+                })
+                .map(|u| u.name.clone())
+                .collect(),
+        }
+    }
+
+    fn activate_scope(&mut self, scope: Option<FeedScope>, cx: &mut Context<Self>) {
+        self.scoped_seq = self.scoped_seq.wrapping_add(1);
+        let seq = self.scoped_seq;
+
+        let Some(scope) = scope else {
+            self.scoped_feed = None;
+            self.rebuild_rows();
+            return;
+        };
+
+        let names = self.resolve_scope_names(&scope);
+        let seeded: Vec<MessageEntry> = self
+            .items
+            .iter()
+            .filter(|it| names.iter().any(|n| n == &it.name))
+            .cloned()
+            .collect();
+
+        if names.is_empty() {
+            self.scoped_feed = Some(ScopedFeedState {
+                scope,
+                names,
+                items: Vec::new(),
+                has_more: false,
+                loading: false,
+                seq,
+            });
+            self.rebuild_rows();
+            return;
+        }
+
+        self.scoped_feed = Some(ScopedFeedState {
+            scope,
+            names: names.clone(),
+            items: seeded,
+            has_more: true,
+            loading: true,
+            seq,
+        });
+        self.rebuild_rows();
+
+        let engine = self.engine.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { engine.load_older_for_names(&names, None, None, 200) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(ref mut scoped) = this.scoped_feed else {
+                    return;
+                };
+                if scoped.seq != seq {
+                    return;
+                }
+                scoped.loading = false;
+                match res {
+                    Ok(resp) => {
+                        this.stock_dict.ingest(&resp.items);
+                        scoped.has_more = resp.has_more;
+                        merge_sorted_entries(&mut scoped.items, resp.items);
+                    }
+                    Err(err) => {
+                        scoped.has_more = false;
+                        this.show_banner(format!("加载历史失败：{err}"), cx);
+                    }
+                }
+                this.rebuild_rows_with(ScrollPolicy::ToBottom);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn focus_item(&mut self, payload: FocusItemPayload, cx: &mut Context<Self>) {
         // 清除筛选以便定位到目标动态
         self.prefs.filter.user = None;
         self.prefs.filter.group = None;
+        self.scoped_seq = self.scoped_seq.wrapping_add(1);
+        self.scoped_feed = None;
         self.kind_off.clear();
         self.search_results = None;
         self.search_query.clear();
@@ -794,7 +958,13 @@ impl DitingApp {
         if trimmed.is_empty() {
             self.search_results = None;
             self.search_engine = None;
-            self.rebuild_rows();
+            let expected = self.current_filter_scope();
+            let mismatch = self.scoped_feed.as_ref().map(|s| &s.scope) != expected.as_ref();
+            if mismatch && self.date_items.is_none() {
+                self.activate_scope(expected, cx);
+            } else {
+                self.rebuild_rows();
+            }
             cx.notify();
             return;
         }
@@ -915,16 +1085,32 @@ impl DitingApp {
             }
         }
 
-        let source_items: &[MessageEntry] = self
+        // 侧边栏计数始终以全局实时流（或当前搜索/日期直跳结果）为准，
+        // 不受单用户/单分组独立翻页缓冲区影响，避免其他用户计数被连带拉高。
+        let sidebar_source: &[MessageEntry] = self
             .search_results
             .as_deref()
             .or(self.date_items.as_deref())
             .unwrap_or(&self.items);
 
+        let using_scoped = self.search_results.is_none()
+            && self.date_items.is_none()
+            && self.scoped_feed.is_some();
+
+        let feed_source: &[MessageEntry] = if let Some(ref sr) = self.search_results {
+            sr
+        } else if let Some(ref di) = self.date_items {
+            di
+        } else if let Some(ref scoped) = self.scoped_feed {
+            &scoped.items
+        } else {
+            &self.items
+        };
+
         // 统计各用户计数（仅受类型过滤影响，供侧栏展示）
         self.user_counts.clear();
         self.total_visible = 0;
-        for it in source_items {
+        for it in sidebar_source {
             if self.kind_off.contains(&it.kind) {
                 continue;
             }
@@ -935,7 +1121,7 @@ impl DitingApp {
         }
 
         // 过滤当前动态流
-        let filtered: Vec<&MessageEntry> = source_items
+        let filtered: Vec<&MessageEntry> = feed_source
             .iter()
             .filter(|it| {
                 if let Some(ref u) = self.prefs.filter.user {
@@ -977,16 +1163,27 @@ impl DitingApp {
         }
 
         let today = today_str();
-        let mut rows = Vec::with_capacity(source_items.len() + date_groups.len() + 2);
+        let mut rows = Vec::with_capacity(feed_source.len() + date_groups.len() + 2);
         let mut divider_placed = false;
 
         // 顶部放「加载更早动态」（仅在实时流模式下显示）
-        if self.search_results.is_none() && self.date_items.is_none() && !self.items.is_empty() {
-            rows.push(FeedRow::LoadMore {
-                busy: self.older_busy,
-                has_more: self.has_more,
-            });
+        if self.search_results.is_none() && self.date_items.is_none() {
+            if let Some(ref scoped) = self.scoped_feed {
+                if !scoped.items.is_empty() || scoped.loading || scoped.has_more {
+                    rows.push(FeedRow::LoadMore {
+                        busy: scoped.loading,
+                        has_more: scoped.has_more,
+                    });
+                }
+            } else if !self.items.is_empty() {
+                rows.push(FeedRow::LoadMore {
+                    busy: self.older_busy,
+                    has_more: self.has_more,
+                });
+            }
         }
+
+        let feed_last_key = feed_source.last().map(|i| i.key.as_str());
 
         for (date, entries) in date_groups {
             let default_collapsed = false;
@@ -1019,8 +1216,9 @@ impl DitingApp {
                     });
                     // 正序排列下，未读断点线放在上次已读那一条的正下方（最新未读在其下方）
                     if !divider_placed
+                        && !using_scoped
                         && self.prefs.last_seen_key.as_deref() == Some(entry.key.as_str())
-                        && self.items.last().map(|i| i.key.as_str()) != Some(entry.key.as_str())
+                        && feed_last_key != Some(entry.key.as_str())
                     {
                         divider_placed = true;
                         rows.push(FeedRow::UnreadDivider {
@@ -1289,6 +1487,59 @@ impl DitingApp {
     }
 
     fn load_older(&mut self, cx: &mut Context<Self>) {
+        // 单用户 / 单分组视图：只查该筛选范围内的更早历史，绝不写入全局 self.items
+        if let Some(ref mut scoped) = self.scoped_feed {
+            if scoped.loading || !scoped.has_more {
+                return;
+            }
+            let (before, before_key) = match scoped.items.first() {
+                Some(oldest) => (Some(oldest.time.clone()), Some(oldest.key.clone())),
+                None => (None, None),
+            };
+            let names = scoped.names.clone();
+            let seq = scoped.seq;
+            scoped.loading = true;
+            self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
+            cx.notify();
+
+            let engine = self.engine.clone();
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        engine.load_older_for_names(
+                            &names,
+                            before.as_deref(),
+                            before_key.as_deref(),
+                            200,
+                        )
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    let Some(ref mut scoped) = this.scoped_feed else {
+                        return;
+                    };
+                    if scoped.seq != seq {
+                        return;
+                    }
+                    scoped.loading = false;
+                    match res {
+                        Ok(resp) => {
+                            this.stock_dict.ingest(&resp.items);
+                            scoped.has_more = resp.has_more;
+                            merge_sorted_entries(&mut scoped.items, resp.items);
+                        }
+                        Err(err) => this.show_banner(format!("加载历史失败：{err}"), cx),
+                    }
+                    this.rebuild_rows_with(ScrollPolicy::AnchorAfterPrepend);
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
+
+        // 全部动态模式：沿用全局二元游标翻页
         if self.older_busy || !self.has_more {
             return;
         }
@@ -1360,7 +1611,13 @@ impl DitingApp {
                 self.search_query.clear();
                 self.search_results = None;
                 self.search_engine = None;
-                self.rebuild_rows();
+                let expected = self.current_filter_scope();
+                let mismatch = self.scoped_feed.as_ref().map(|s| &s.scope) != expected.as_ref();
+                if mismatch && self.date_items.is_none() {
+                    self.activate_scope(expected, cx);
+                } else {
+                    self.rebuild_rows();
+                }
                 cx.notify();
             }
             TopBarAction::ToggleMarket => {
@@ -1436,7 +1693,15 @@ impl DitingApp {
         }
         self.persist_prefs();
         if filter_changed {
-            self.rebuild_rows();
+            if self.search_results.is_none() && self.date_items.is_none() {
+                let next_scope = self.current_filter_scope();
+                self.activate_scope(next_scope, cx);
+            } else {
+                // 搜索或历史日期直跳模式下直接本地重筛，并清掉过期的 scoped_feed
+                self.scoped_seq = self.scoped_seq.wrapping_add(1);
+                self.scoped_feed = None;
+                self.rebuild_rows();
+            }
         }
         cx.notify();
     }
@@ -2756,6 +3021,15 @@ impl DitingApp {
             }
         }
         self.feed_unread = 0;
+        if self.date_items.is_none() && self.search_results.is_none() {
+            let expected = self.current_filter_scope();
+            let mismatch = self.scoped_feed.as_ref().map(|s| &s.scope) != expected.as_ref();
+            if mismatch {
+                self.activate_scope(expected, cx);
+                cx.notify();
+                return;
+            }
+        }
         self.rebuild_rows();
         cx.notify();
     }
