@@ -1,0 +1,109 @@
+name: Build and Release Windows EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布版本号标签（例如 v0.2.0）"
+        required: true
+        type: string
+        default: "v0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build Windows x64 Release
+    runs-on: windows-latest
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 确定发布版本号
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}".Trim()
+          } else {
+            "${{ github.ref_name }}".Trim()
+          }
+          if (-not $tag -or -not ($tag -match '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$')) {
+            throw "版本号格式无效: '$tag'（期望如 v0.2.0）"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: 安装最新 Rust 稳定版工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Cargo 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+
+      - name: 运行单元测试
+        shell: pwsh
+        run: cargo test --manifest-path desktop/Cargo.toml --locked
+
+      - name: 编译 Windows Release 可执行文件
+        shell: pwsh
+        run: cargo build --release --locked --manifest-path desktop/Cargo.toml -p diting-gpui
+
+      - name: 整理发布产物与校验和
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = "release-assets"
+          $zipStage = "release-zip-stage"
+          New-Item -ItemType Directory -Force -Path $outDir, $zipStage | Out-Null
+
+          $exeSrc = "desktop/target/release/diting-gpui.exe"
+          if (-not (Test-Path $exeSrc)) {
+            throw "未找到编译产物: $exeSrc"
+          }
+
+          $exeDst = Join-Path $outDir "diting-desktop.exe"
+          Copy-Item $exeSrc $exeDst -Force
+
+          Copy-Item $exeSrc (Join-Path $zipStage "diting-desktop.exe") -Force
+          Copy-Item "config.example.json" (Join-Path $zipStage "config.example.json") -Force
+          Copy-Item "README.md" (Join-Path $zipStage "README.md") -Force
+
+          $zipName = "diting-desktop-$($env:RELEASE_TAG)-windows-x64.zip"
+          $zipDst = Join-Path $outDir $zipName
+          Compress-Archive -Path "$zipStage/*" -DestinationPath $zipDst -Force
+
+          $hashes = @(
+            $exeDst,
+            $zipDst
+          ) | ForEach-Object {
+            $h = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $(Split-Path $_ -Leaf)"
+          }
+          $hashes | Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Encoding utf8
+
+          Get-ChildItem $outDir | Select-Object Name, Length
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+
+      - name: 创建 GitHub Release 并上传产物
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: 谛听 ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ### 下载与使用（Windows 10 / 11 x64）
+
+            - **推荐直接下载**：`diting-desktop.exe`（便携单文件，建议放入单独文件夹后双击运行；也可下载同版本的 `.zip` 便携包）。
+            - **无需配置环境**：不依赖 Python 或浏览器，运行时会在程序同目录自动生成配置、数据库与缓存。
+            - **首次运行提示**：由于未购买商业代码签名证书，Windows SmartScreen 可能会弹窗提示，点击「**更多信息 → 仍要运行**」即可。
+          files: |
+            release-assets/diting-desktop.exe
+            release-assets/diting-desktop-*-windows-x64.zip
+            release-assets/SHA256SUMS.txt

@@ -6,6 +6,7 @@
 # —— 放行本项目文件 ——
 !/.gitignore
 !/.gitattributes
+!/.github/
 !/README.md
 !/CLAUDE.md
 !/LICENSE
