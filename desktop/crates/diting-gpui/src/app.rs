@@ -41,7 +41,10 @@ use crate::theme::{apply_kit_theme, apply_window_typography, ui_scale, DitingPal
 use crate::ui::date_picker::{
     render_date_picker_modal, DateFilter, DatePickerAction, DatePickerProps,
 };
-use crate::ui::feed_card::{render_feed_row, FeedCardAction, FeedRow};
+use crate::ui::feed_card::{
+    date_start_row_index, render_feed_row, render_sticky_date_bar, resolve_sticky_date,
+    FeedCardAction, FeedRow, StickyDateAction,
+};
 use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
 use crate::ui::market_strip::render_market_strip;
 use crate::ui::mine_view::{render_mine_view, MineAction, MineViewProps};
@@ -92,6 +95,8 @@ enum ScrollPolicy {
     PreserveAnchor,
     /// 折叠/展开指定日期分组时，保持原视口锚点或该日期分组标题在原位，绝不跳底
     AnchorDateHeader(String),
+    /// 展开并精准滚动到指定日期第一条动态卡片顶部
+    ScrollToDateStart(String),
     /// 顶部追加更早历史后，保持原首条内容行在视野中（上方露出 1 条新加载的历史）
     AnchorAfterPrepend,
 }
@@ -1338,6 +1343,14 @@ impl DitingApp {
                     });
                 }
             }
+            ScrollPolicy::ScrollToDateStart(target_date) => {
+                if let Some(target_ix) = date_start_row_index(&self.rows, &target_date) {
+                    self.list_state.scroll_to(ListOffset {
+                        item_ix: target_ix,
+                        offset_in_item: px(0.0),
+                    });
+                }
+            }
             ScrollPolicy::AnchorAfterPrepend => {
                 if let Some(anchor) = old_first_content_anchor {
                     if let Some(new_ix) = self.rows.iter().position(|r| RowAnchor::of(r) == anchor)
@@ -1734,6 +1747,37 @@ impl DitingApp {
                 self.scoped_feed = None;
                 self.rebuild_rows();
             }
+        }
+        cx.notify();
+    }
+
+    fn handle_sticky_date_action(&mut self, action: StickyDateAction, cx: &mut Context<Self>) {
+        match action {
+            StickyDateAction::ToggleDate(d) => {
+                self.handle_feed_action(FeedCardAction::ToggleDate(d), cx);
+            }
+            StickyDateAction::JumpToStart(d) => {
+                self.jump_to_date_start(d, cx);
+            }
+        }
+    }
+
+    fn jump_to_date_start(&mut self, date: String, cx: &mut Context<Self>) {
+        let is_collapsed = self
+            .prefs
+            .collapsed_dates
+            .get(&date)
+            .copied()
+            .unwrap_or(false);
+        if is_collapsed {
+            self.prefs.collapsed_dates.insert(date.clone(), false);
+            self.persist_prefs();
+            self.rebuild_rows_with(ScrollPolicy::ScrollToDateStart(date));
+        } else if let Some(target_ix) = date_start_row_index(&self.rows, &date) {
+            self.list_state.scroll_to(ListOffset {
+                item_ix: target_ix,
+                offset_in_item: px(0.0),
+            });
         }
         cx.notify();
     }
@@ -3315,181 +3359,292 @@ impl Render for DitingApp {
                 ))
             })
             .child(match self.prefs.view {
-                AppView::Feed => h_flex()
-                    .flex_1()
-                    .w_full()
-                    .min_h_0()
-                    .px(px(10.0))
-                    .pb(px(10.0))
-                    .gap(px(8.0))
-                    .child(sidebar)
-                    .child(
-                        v_flex()
-                            .relative()
-                            .flex_1()
-                            .h_full()
-                            .min_w_0()
-                            .rounded(px(10.0))
-                            .bg(if self.prefs.dense {
-                                palette.card
-                            } else {
-                                palette.bg
-                            })
-                            .border_1()
-                            .border_color(palette.line)
-                            .shadow_xs()
-                            .overflow_hidden()
-                            .when_some(self.date_filter.clone(), |col, df| {
-                                let e_prev = entity.clone();
-                                let e_next = entity.clone();
-                                let e_live = entity.clone();
-                                let count = self
-                                    .rows
-                                    .iter()
-                                    .filter(|r| matches!(r, FeedRow::Item { .. }))
-                                    .count();
-                                let desc = match &df {
-                                    DateFilter::Single(d) => {
-                                        format!("{d} {} · {count} 条", weekday_of(d))
-                                    }
-                                    DateFilter::RecentDays(n) => {
-                                        format!("最近 {n} 天 · {count} 条")
-                                    }
-                                };
-                                col.child(
-                                    h_flex()
-                                        .w_full()
-                                        .px_4()
-                                        .py_1p5()
-                                        .items_center()
-                                        .justify_between()
-                                        .bg(palette.accent_soft)
-                                        .border_b_1()
-                                        .border_color(palette.line)
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(palette.accent)
-                                                .child(format!("历史查看：{desc}")),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .items_center()
-                                                .when(matches!(df, DateFilter::Single(_)), |r| {
-                                                    r.child(
-                                                        div()
-                                                            .id("hist-prev-day")
-                                                            .px_2()
-                                                            .py_0p5()
-                                                            .rounded_sm()
-                                                            .bg(palette.card)
-                                                            .text_xs()
-                                                            .text_color(palette.ink)
-                                                            .cursor_pointer()
-                                                            .on_click(move |_, _w, cx| {
-                                                                e_prev.update(cx, |this, cx| {
-                                                                    this.shift_date_filter(-1, cx)
-                                                                });
-                                                            })
-                                                            .child("‹ 前一天"),
-                                                    )
+                AppView::Feed => {
+                    let sticky_info = resolve_sticky_date(
+                        &self.rows,
+                        self.list_state.logical_scroll_top().item_ix,
+                    );
+                    let is_single_history =
+                        matches!(self.date_filter, Some(DateFilter::Single(_)));
+                    let show_sticky_bar = !is_single_history && sticky_info.is_some();
+
+                    h_flex()
+                        .flex_1()
+                        .w_full()
+                        .min_h_0()
+                        .px(px(10.0))
+                        .pb(px(10.0))
+                        .gap(px(8.0))
+                        .child(sidebar)
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .h_full()
+                                .min_w_0()
+                                .rounded(px(10.0))
+                                .bg(if self.prefs.dense {
+                                    palette.card
+                                } else {
+                                    palette.bg
+                                })
+                                .border_1()
+                                .border_color(palette.line)
+                                .shadow_xs()
+                                .overflow_hidden()
+                                .when_some(self.date_filter.clone(), |col, df| {
+                                    let e_prev = entity.clone();
+                                    let e_next = entity.clone();
+                                    let e_live = entity.clone();
+                                    let e_jump = entity.clone();
+                                    let e_fold = entity.clone();
+                                    let count: usize = self
+                                        .rows
+                                        .iter()
+                                        .filter_map(|r| match r {
+                                            FeedRow::DateHeader { count, .. } => Some(*count),
+                                            _ => None,
+                                        })
+                                        .sum();
+                                    let desc = match &df {
+                                        DateFilter::Single(d) => {
+                                            format!("{d} {} · {count} 条", weekday_of(d))
+                                        }
+                                        DateFilter::RecentDays(n) => {
+                                            format!("最近 {n} 天 · {count} 条")
+                                        }
+                                    };
+                                    let single_day_info = match &df {
+                                        DateFilter::Single(_) => sticky_info.clone(),
+                                        DateFilter::RecentDays(_) => None,
+                                    };
+                                    col.child(
+                                        h_flex()
+                                            .w_full()
+                                            .px_4()
+                                            .py_1p5()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .bg(palette.accent_soft)
+                                            .border_b_1()
+                                            .border_color(palette.line)
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(palette.accent)
+                                                    .child(format!("历史查看：{desc}")),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .gap_1p5()
+                                                    .items_center()
+                                                    .flex_shrink_0()
+                                                    .when_some(single_day_info, |r, s_info| {
+                                                        let d_jump = s_info.date.clone();
+                                                        let d_fold = s_info.date.clone();
+                                                        let folded = s_info.collapsed;
+                                                        r.child(
+                                                            div()
+                                                                .id("hist-day-start")
+                                                                .px_2()
+                                                                .py_0p5()
+                                                                .rounded_sm()
+                                                                .bg(palette.card)
+                                                                .text_xs()
+                                                                .text_color(palette.ink)
+                                                                .cursor_pointer()
+                                                                .hover(|s| s.bg(palette.hover))
+                                                                .on_click(move |_, _w, cx| {
+                                                                    let d = d_jump.clone();
+                                                                    e_jump.update(cx, |this, cx| {
+                                                                        this.jump_to_date_start(
+                                                                            d, cx,
+                                                                        );
+                                                                    });
+                                                                })
+                                                                .child("↑ 当天开始"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .id("hist-day-toggle")
+                                                                .px_2()
+                                                                .py_0p5()
+                                                                .rounded_sm()
+                                                                .bg(palette.card)
+                                                                .text_xs()
+                                                                .text_color(if folded {
+                                                                    palette.accent
+                                                                } else {
+                                                                    palette.ink
+                                                                })
+                                                                .cursor_pointer()
+                                                                .hover(|s| s.bg(palette.hover))
+                                                                .on_click(move |_, _w, cx| {
+                                                                    let d = d_fold.clone();
+                                                                    e_fold.update(cx, |this, cx| {
+                                                                        this.handle_feed_action(
+                                                                            FeedCardAction::ToggleDate(d),
+                                                                            cx,
+                                                                        );
+                                                                    });
+                                                                })
+                                                                .child(if folded {
+                                                                    "展开"
+                                                                } else {
+                                                                    "折叠"
+                                                                }),
+                                                        )
+                                                    })
+                                                    .when(matches!(df, DateFilter::Single(_)), |r| {
+                                                        r.child(
+                                                            div()
+                                                                .id("hist-prev-day")
+                                                                .px_2()
+                                                                .py_0p5()
+                                                                .rounded_sm()
+                                                                .bg(palette.card)
+                                                                .text_xs()
+                                                                .text_color(palette.ink)
+                                                                .cursor_pointer()
+                                                                .hover(|s| s.bg(palette.hover))
+                                                                .on_click(move |_, _w, cx| {
+                                                                    e_prev.update(cx, |this, cx| {
+                                                                        this.shift_date_filter(
+                                                                            -1, cx,
+                                                                        )
+                                                                    });
+                                                                })
+                                                                .child("‹ 前一天"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .id("hist-next-day")
+                                                                .px_2()
+                                                                .py_0p5()
+                                                                .rounded_sm()
+                                                                .bg(palette.card)
+                                                                .text_xs()
+                                                                .text_color(palette.ink)
+                                                                .cursor_pointer()
+                                                                .hover(|s| s.bg(palette.hover))
+                                                                .on_click(move |_, _w, cx| {
+                                                                    e_next.update(cx, |this, cx| {
+                                                                        this.shift_date_filter(
+                                                                            1, cx,
+                                                                        )
+                                                                    });
+                                                                })
+                                                                .child("后一天 ›"),
+                                                        )
+                                                    })
                                                     .child(
                                                         div()
-                                                            .id("hist-next-day")
+                                                            .id("hist-back-live")
                                                             .px_2()
                                                             .py_0p5()
                                                             .rounded_sm()
-                                                            .bg(palette.card)
+                                                            .bg(palette.accent)
                                                             .text_xs()
-                                                            .text_color(palette.ink)
+                                                            .text_color(rgb(0xffffff))
                                                             .cursor_pointer()
                                                             .on_click(move |_, _w, cx| {
-                                                                e_next.update(cx, |this, cx| {
-                                                                    this.shift_date_filter(1, cx)
+                                                                e_live.update(cx, |this, cx| {
+                                                                    this.apply_date_filter(
+                                                                        None, cx,
+                                                                    )
                                                                 });
                                                             })
-                                                            .child("后一天 ›"),
-                                                    )
-                                                })
-                                                .child(
-                                                    div()
-                                                        .id("hist-back-live")
-                                                        .px_2()
-                                                        .py_0p5()
-                                                        .rounded_sm()
-                                                        .bg(palette.accent)
-                                                        .text_xs()
-                                                        .text_color(rgb(0xffffff))
-                                                        .cursor_pointer()
-                                                        .on_click(move |_, _w, cx| {
-                                                            e_live.update(cx, |this, cx| {
-                                                                this.apply_date_filter(None, cx)
-                                                            });
-                                                        })
-                                                        .child("返回实时流"),
-                                                ),
-                                        ),
-                                )
-                            })
-                            .child(feed_area)
-                            .when(!self.rows.is_empty(), |el| {
-                                el.child(
-                                    Scrollbar::vertical(&self.scrollbar_handle)
-                                        .mode(ScrollbarMode::Always),
-                                )
-                            })
-                            .when(!self.rows.is_empty(), |el| {
-                                let e_bot = entity.clone();
-                                let unread = self.feed_unread;
-                                el.child(
+                                                            .child("返回实时流"),
+                                                    ),
+                                            ),
+                                    )
+                                })
+                                .when(show_sticky_bar, |col| {
+                                    let Some(info) = sticky_info.as_ref() else {
+                                        return col;
+                                    };
+                                    let e_sticky = entity.clone();
+                                    col.child(render_sticky_date_bar(
+                                        info,
+                                        self.prefs.dense,
+                                        self.prefs.ui_zoom,
+                                        self.prefs.ui_font_size,
+                                        &palette,
+                                        move |action, _w, cx| {
+                                            e_sticky.update(cx, |this, cx| {
+                                                this.handle_sticky_date_action(action, cx);
+                                            });
+                                        },
+                                    ))
+                                })
+                                .child(
                                     div()
-                                        .id("btn-scroll-bottom")
-                                        .absolute()
-                                        .bottom_4()
-                                        .right(px(24.0))
-                                        .px_3()
-                                        .py_1p5()
-                                        .rounded_full()
-                                        .cursor_pointer()
-                                        .border_1()
-                                        .border_color(if unread > 0 {
-                                            palette.accent
-                                        } else {
-                                            palette.line_strong
+                                        .relative()
+                                        .flex_1()
+                                        .w_full()
+                                        .min_h_0()
+                                        .child(feed_area)
+                                        .when(!self.rows.is_empty(), |el| {
+                                            el.child(
+                                                Scrollbar::vertical(&self.scrollbar_handle)
+                                                    .mode(ScrollbarMode::Always),
+                                            )
                                         })
-                                        .bg(if unread > 0 {
-                                            palette.accent
-                                        } else {
-                                            palette.card
-                                        })
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(if unread > 0 {
-                                            rgb(0xffffff).into()
-                                        } else {
-                                            palette.ink_2
-                                        })
-                                        .hover(|s| {
-                                            s.bg(if unread > 0 {
-                                                palette.accent.opacity(0.9)
-                                            } else {
-                                                palette.hover
-                                            })
-                                        })
-                                        .on_click(move |_, _w, cx| {
-                                            e_bot.update(cx, |this, cx| this.scroll_to_bottom(cx));
-                                        })
-                                        .child(if unread > 0 {
-                                            format!("↓ {unread} 条新动态")
-                                        } else {
-                                            "↓ 最新".to_string()
+                                        .when(!self.rows.is_empty(), |el| {
+                                            let e_bot = entity.clone();
+                                            let unread = self.feed_unread;
+                                            el.child(
+                                                div()
+                                                    .id("btn-scroll-bottom")
+                                                    .absolute()
+                                                    .bottom_4()
+                                                    .right(px(24.0))
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_full()
+                                                    .cursor_pointer()
+                                                    .border_1()
+                                                    .border_color(if unread > 0 {
+                                                        palette.accent
+                                                    } else {
+                                                        palette.line_strong
+                                                    })
+                                                    .bg(if unread > 0 {
+                                                        palette.accent
+                                                    } else {
+                                                        palette.card
+                                                    })
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(if unread > 0 {
+                                                        rgb(0xffffff).into()
+                                                    } else {
+                                                        palette.ink_2
+                                                    })
+                                                    .hover(|s| {
+                                                        s.bg(if unread > 0 {
+                                                            palette.accent.opacity(0.9)
+                                                        } else {
+                                                            palette.hover
+                                                        })
+                                                    })
+                                                    .on_click(move |_, _w, cx| {
+                                                        e_bot.update(cx, |this, cx| {
+                                                            this.scroll_to_bottom(cx)
+                                                        });
+                                                    })
+                                                    .child(if unread > 0 {
+                                                        format!("↓ {unread} 条新动态")
+                                                    } else {
+                                                        "↓ 最新".to_string()
+                                                    }),
+                                            )
                                         }),
-                                )
-                            }),
-                    )
-                    .into_any_element(),
+                                ),
+                        )
+                        .into_any_element()
+                }
                 AppView::Summary => {
                     let e_sum = entity.clone();
                     div()

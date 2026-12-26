@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use diting_core::models::MessageEntry;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::text::TextView;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -53,6 +54,235 @@ pub enum FeedCardAction {
     OpenLink(String),
     OpenLightbox(Vec<String>, usize),
     LoadOlder,
+}
+
+/// 顶部常驻吸顶日期条展示数据。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickyDateInfo {
+    pub date: String,
+    pub count: usize,
+    pub collapsed: bool,
+}
+
+/// 顶部常驻日期条交互动作。
+pub enum StickyDateAction {
+    ToggleDate(String),
+    JumpToStart(String),
+}
+
+/// 根据当前虚拟列表视口顶部行下标推导所属日期信息。
+///
+/// - 当 `top_ix >= rows.len()`（`ListAlignment::Bottom` 贴底且无显式滚动锚点）时，回退取最后一个 `DateHeader`；
+/// - 否则从 `top_ix` 向前寻找最近的 `DateHeader`；若视口顶部停在 `LoadMore` 行（前方无日期头），则向后取首个 `DateHeader`。
+pub fn resolve_sticky_date(rows: &[FeedRow], top_ix: usize) -> Option<StickyDateInfo> {
+    if rows.is_empty() {
+        return None;
+    }
+
+    let extract = |row: &FeedRow| match row {
+        FeedRow::DateHeader {
+            date,
+            count,
+            collapsed,
+        } => Some(StickyDateInfo {
+            date: date.clone(),
+            count: *count,
+            collapsed: *collapsed,
+        }),
+        _ => None,
+    };
+
+    if top_ix >= rows.len() {
+        return rows.iter().rev().find_map(extract);
+    }
+
+    rows[..=top_ix]
+        .iter()
+        .rev()
+        .find_map(extract)
+        .or_else(|| rows[top_ix..].iter().find_map(extract))
+}
+
+/// 查找指定日期「当天开始」对应的目标行下标：
+/// 优先定位到该天第一条动态卡片（避免顶栏与列表日期头双行重叠），若无紧随卡片则回退到日期头本身。
+pub fn date_start_row_index(rows: &[FeedRow], target_date: &str) -> Option<usize> {
+    let date_ix = rows.iter().position(
+        |r| matches!(r, FeedRow::DateHeader { date, .. } if date == target_date),
+    )?;
+    if matches!(rows.get(date_ix + 1), Some(FeedRow::Item { .. })) {
+        Some(date_ix + 1)
+    } else {
+        Some(date_ix)
+    }
+}
+
+/// 渲染动态流顶部固定常驻的当前日期条（宣纸轻浮风：左侧日期可切换折叠/展开，右侧明确提供「↑ 当天开始」与「折叠/展开」按钮）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_sticky_date_bar(
+    info: &StickyDateInfo,
+    dense: bool,
+    zoom_pct: u16,
+    ui_font_size: u16,
+    p: &DitingPalette,
+    on_action: impl Fn(StickyDateAction, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    let u_scale = ui_scale(zoom_pct, ui_font_size);
+    let bar_h = px((34.0 * u_scale).clamp(30.0, 44.0));
+    let btn_h = px((24.0 * u_scale).clamp(22.0, 32.0));
+    let text_px = px((12.5 * u_scale).clamp(11.0, 17.0));
+    let sub_px = px((11.5 * u_scale).clamp(10.5, 16.0));
+    let icon_sz = px((13.0 * u_scale).clamp(11.0, 17.0));
+
+    let is_today = info.date == today_str();
+    let wd = weekday_of(&info.date);
+    let label = if is_today {
+        format!("今天 · {} {wd}", info.date)
+    } else {
+        format!("{} {wd}", info.date)
+    };
+
+    let bg = if dense { p.card_subtle } else { p.card };
+    let chev_icon = if info.collapsed {
+        IconName::ChevronRight
+    } else {
+        IconName::ChevronDown
+    };
+    let toggle_tip = if info.collapsed {
+        "展开当天全部动态"
+    } else {
+        "折叠当天全部动态"
+    };
+
+    let date_left = info.date.clone();
+    let on_left = on_action.clone();
+    let date_jump = info.date.clone();
+    let on_jump = on_action.clone();
+    let date_toggle = info.date.clone();
+    let on_toggle = on_action;
+    let collapsed = info.collapsed;
+
+    h_flex()
+        .id("feed-sticky-date-bar")
+        .w_full()
+        .h(bar_h)
+        .flex_shrink_0()
+        .px_4()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .bg(bg)
+        .border_b_1()
+        .border_color(p.line)
+        .child(
+            h_flex()
+                .id("sticky-date-left")
+                .h(btn_h)
+                .px_1p5()
+                .ml(px(-6.0))
+                .gap_1p5()
+                .items_center()
+                .min_w_0()
+                .overflow_x_hidden()
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(p.hover))
+                .tooltip(move |w, cx| Tooltip::new(toggle_tip).build(w, cx))
+                .on_click(move |_, w, cx| {
+                    on_left(StickyDateAction::ToggleDate(date_left.clone()), w, cx);
+                })
+                .child(icon_svg(
+                    chev_icon,
+                    icon_sz,
+                    if is_today { p.accent } else { p.ink_3 },
+                ))
+                .child(
+                    div()
+                        .text_size(text_px)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if is_today { p.accent } else { p.ink_2 })
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .font_family("JetBrains Mono")
+                        .text_size(sub_px)
+                        .text_color(p.ink_3)
+                        .flex_shrink_0()
+                        .child(format!("{} 条", info.count)),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_1p5()
+                .items_center()
+                .flex_shrink_0()
+                .child(
+                    div()
+                        .id("sticky-date-jump-start")
+                        .h(btn_h)
+                        .px_2()
+                        .rounded(px(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(p.line)
+                        .bg(p.card)
+                        .text_size(sub_px)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.ink_2)
+                        .cursor_pointer()
+                        .hover(|s| {
+                            s.bg(p.hover)
+                                .border_color(p.line_strong)
+                                .text_color(p.ink)
+                        })
+                        .tooltip(|w, cx| Tooltip::new("跳转到当天第一条动态").build(w, cx))
+                        .on_click(move |_, w, cx| {
+                            on_jump(StickyDateAction::JumpToStart(date_jump.clone()), w, cx);
+                        })
+                        .child("↑ 当天开始"),
+                )
+                .child(
+                    h_flex()
+                        .id("sticky-date-toggle")
+                        .h(btn_h)
+                        .px_2()
+                        .gap_1()
+                        .rounded(px(6.0))
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(if collapsed { p.accent.opacity(0.35) } else { p.line })
+                        .bg(if collapsed { p.accent_soft } else { p.card })
+                        .text_size(sub_px)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if collapsed { p.accent } else { p.ink_2 })
+                        .cursor_pointer()
+                        .hover(move |s| {
+                            if collapsed {
+                                s.bg(p.accent_soft.opacity(0.85))
+                            } else {
+                                s.bg(p.hover)
+                                    .border_color(p.line_strong)
+                                    .text_color(p.ink)
+                            }
+                        })
+                        .tooltip(move |w, cx| Tooltip::new(toggle_tip).build(w, cx))
+                        .on_click(move |_, w, cx| {
+                            on_toggle(StickyDateAction::ToggleDate(date_toggle.clone()), w, cx);
+                        })
+                        .child(icon_svg(
+                            chev_icon,
+                            px((12.0 * u_scale).clamp(10.5, 15.0)),
+                            if collapsed { p.accent } else { p.ink_3 },
+                        ))
+                        .child(if collapsed { "展开" } else { "折叠" }),
+                ),
+        )
+        .into_any_element()
 }
 
 const SUMMARY_BODY_CHARS: usize = 92;
@@ -1204,9 +1434,34 @@ fn render_compact_row_a(
 #[cfg(test)]
 mod tests {
     use super::{
-        has_expandable_details, kind_short, truncate_chars, SUMMARY_BODY_CHARS,
-        SUMMARY_QUOTE_CHARS,
+        date_start_row_index, has_expandable_details, kind_short, resolve_sticky_date,
+        truncate_chars, FeedRow, StickyDateInfo, SUMMARY_BODY_CHARS, SUMMARY_QUOTE_CHARS,
     };
+    use diting_core::models::MessageEntry;
+
+    fn sample_item(key: &str, time: &str) -> FeedRow {
+        FeedRow::Item {
+            entry: MessageEntry {
+                key: key.to_string(),
+                name: "测试用户".to_string(),
+                kind: "评论".to_string(),
+                icon: String::new(),
+                time: time.to_string(),
+                content: "测试正文".to_string(),
+                bar: "测试吧".to_string(),
+                link: String::new(),
+                quote_user: String::new(),
+                quote_text: String::new(),
+                quote_images: Vec::new(),
+                images: Vec::new(),
+            },
+            user_color: None,
+            avatar_path: None,
+            is_new: false,
+            is_focused: false,
+            expanded: false,
+        }
+    }
 
     #[test]
     fn test_summary_truncation_and_expandable_detection() {
@@ -1234,5 +1489,100 @@ mod tests {
         assert_eq!(kind_short("评论"), "评");
         assert_eq!(kind_short("转发"), "转");
         assert_eq!(kind_short("追加"), "追");
+    }
+
+    #[test]
+    fn test_resolve_sticky_date_tracks_viewport_and_bottom_alignment() {
+        assert_eq!(resolve_sticky_date(&[], 0), None);
+
+        let rows = vec![
+            FeedRow::LoadMore {
+                busy: false,
+                has_more: true,
+            },
+            FeedRow::DateHeader {
+                date: "2026-12-25".into(),
+                count: 2,
+                collapsed: false,
+            },
+            sample_item("k1", "2026-12-25 09:30:00"),
+            sample_item("k2", "2026-12-25 14:20:00"),
+            FeedRow::DateHeader {
+                date: "2026-12-26".into(),
+                count: 1,
+                collapsed: false,
+            },
+            sample_item("k3", "2026-12-26 10:00:00"),
+            FeedRow::UnreadDivider {
+                time_label: "10:00".into(),
+            },
+            FeedRow::BottomSpacer,
+        ];
+
+        // 停在 LoadMore（index 0）时向后取首个日期头
+        assert_eq!(
+            resolve_sticky_date(&rows, 0),
+            Some(StickyDateInfo {
+                date: "2026-12-25".into(),
+                count: 2,
+                collapsed: false,
+            })
+        );
+        // 停在 12-25 日期头或卡片上均解析为 12-25
+        assert_eq!(
+            resolve_sticky_date(&rows, 1).unwrap().date,
+            "2026-12-25"
+        );
+        assert_eq!(
+            resolve_sticky_date(&rows, 3).unwrap().date,
+            "2026-12-25"
+        );
+        // 跨入 12-26 后解析为 12-26（含未读分隔线与底部留白）
+        assert_eq!(
+            resolve_sticky_date(&rows, 4).unwrap().date,
+            "2026-12-26"
+        );
+        assert_eq!(
+            resolve_sticky_date(&rows, 6).unwrap().date,
+            "2026-12-26"
+        );
+        // ListAlignment::Bottom 贴底态（top_ix == rows.len()）回退取最新一天
+        assert_eq!(
+            resolve_sticky_date(&rows, rows.len()),
+            Some(StickyDateInfo {
+                date: "2026-12-26".into(),
+                count: 1,
+                collapsed: false,
+            })
+        );
+    }
+
+    #[test]
+    fn test_date_start_row_index_prefers_first_item_and_handles_collapsed() {
+        let rows = vec![
+            FeedRow::LoadMore {
+                busy: false,
+                has_more: false,
+            },
+            FeedRow::DateHeader {
+                date: "2026-12-25".into(),
+                count: 2,
+                collapsed: true,
+            },
+            FeedRow::DateHeader {
+                date: "2026-12-26".into(),
+                count: 2,
+                collapsed: false,
+            },
+            sample_item("k1", "2026-12-26 09:00:00"),
+            sample_item("k2", "2026-12-26 11:00:00"),
+            FeedRow::BottomSpacer,
+        ];
+
+        // 折叠态无紧随 Item，回退到 DateHeader 本身
+        assert_eq!(date_start_row_index(&rows, "2026-12-25"), Some(1));
+        // 展开态精准落在当天第一条卡片顶部（DateHeader 下一行）
+        assert_eq!(date_start_row_index(&rows, "2026-12-26"), Some(3));
+        assert_eq!(date_start_row_index(&rows, "2026-12-27"), None);
     }
 }
