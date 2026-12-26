@@ -25,8 +25,9 @@ use diting_core::models::{
 use diting_core::paths::DataPaths;
 use diting_core::ui_prefs::{
     clamp_body_font_size, clamp_ui_font_size, clamp_ui_zoom, load_ui_prefs, save_ui_prefs, AppView,
-    UiPrefs, BODY_FONT_DEFAULT, UI_FONT_DEFAULT, UI_ZOOM_STEP,
+    ThemeMode, UiPrefs, BODY_FONT_DEFAULT, UI_FONT_DEFAULT, UI_ZOOM_STEP,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::*;
@@ -1647,7 +1648,13 @@ impl DitingApp {
                 self.persist_prefs();
                 cx.notify();
             }
-            TopBarAction::ToggleFontPanel => {
+            TopBarAction::SetTheme(mode) => {
+                self.prefs.theme = mode;
+                apply_kit_theme(mode, window, cx);
+                self.persist_prefs();
+                cx.notify();
+            }
+            TopBarAction::ToggleDisplayPanel => {
                 self.font_panel_open = !self.font_panel_open;
                 cx.notify();
             }
@@ -3110,12 +3117,12 @@ impl Render for DitingApp {
                 sound_enabled: self.desktop.sound_enabled,
                 dense: self.prefs.dense,
                 default_expanded: self.prefs.default_expanded,
-                theme_mode: self.prefs.theme,
                 ui_zoom: self.prefs.ui_zoom,
                 ui_font_size: self.prefs.ui_font_size,
                 body_font_size: self.prefs.body_font_size,
-                font_panel_open: self.font_panel_open,
+                display_panel_open: self.font_panel_open,
                 always_on_top: self.desktop.always_on_top,
+                is_maximized: window.is_maximized(),
                 palette: &palette,
             },
             move |action, window, cx| {
@@ -3199,11 +3206,12 @@ impl Render for DitingApp {
 
         // 主界面容器 + 键盘事件（Esc / 灯箱左右键）
         let e_key = entity.clone();
+        let e_mkt_hide = entity.clone();
         let mut root = div()
             .relative()
             .v_flex()
             .size_full()
-            .bg(palette.bg)
+            .bg(palette.canvas)
             .text_color(palette.ink)
             .on_key_down(move |ev, _window, cx| {
                 let key = ev.keystroke.key.as_str();
@@ -3239,13 +3247,24 @@ impl Render for DitingApp {
             })
             .child(title_bar)
             .when(self.prefs.show_market, |el| {
-                el.child(render_market_strip(self.market.as_ref(), &palette))
+                el.child(render_market_strip(
+                    self.market.as_ref(),
+                    &palette,
+                    move |window, cx| {
+                        e_mkt_hide.update(cx, |this, cx| {
+                            this.handle_top_action(TopBarAction::ToggleMarket, window, cx);
+                        });
+                    },
+                ))
             })
             .child(match self.prefs.view {
                 AppView::Feed => h_flex()
                     .flex_1()
                     .w_full()
                     .min_h_0()
+                    .px(px(10.0))
+                    .pb(px(10.0))
+                    .gap(px(8.0))
                     .child(sidebar)
                     .child(
                         v_flex()
@@ -3253,6 +3272,12 @@ impl Render for DitingApp {
                             .flex_1()
                             .h_full()
                             .min_w_0()
+                            .rounded(px(10.0))
+                            .bg(palette.bg)
+                            .border_1()
+                            .border_color(palette.line)
+                            .shadow_xs()
+                            .overflow_hidden()
                             .when_some(self.date_filter.clone(), |col, df| {
                                 let e_prev = entity.clone();
                                 let e_next = entity.clone();
@@ -3406,57 +3431,95 @@ impl Render for DitingApp {
                     .into_any_element(),
                 AppView::Summary => {
                     let e_sum = entity.clone();
-                    render_summary_view(
-                        SummaryViewProps {
-                            date: &self.summary_date,
-                            selected_user: self.summary_user.as_deref(),
-                            users: &self.users,
-                            done_users: &self.summary_done_users,
-                            current_count: self.summary_current_count,
-                            summary: self.summary_record.as_ref(),
-                            busy: self.summary_busy,
-                            error: self.summary_error.as_deref(),
-                            ledger_filter: self.summary_ledger_filter,
-                            raw_mode: self.summary_raw_mode,
-                            zoom_pct: self.prefs.ui_zoom,
-                            ui_font_size: self.prefs.ui_font_size,
-                            body_font_size: self.prefs.body_font_size,
-                            palette: &palette,
-                        },
-                        move |action, _w, cx| {
-                            e_sum.update(cx, |this, cx| this.handle_summary_action(action, cx));
-                        },
-                    )
+                    div()
+                        .flex_1()
+                        .w_full()
+                        .min_h_0()
+                        .px(px(10.0))
+                        .pb(px(10.0))
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(10.0))
+                                .bg(palette.bg)
+                                .border_1()
+                                .border_color(palette.line)
+                                .shadow_xs()
+                                .overflow_hidden()
+                                .child(render_summary_view(
+                                    SummaryViewProps {
+                                        date: &self.summary_date,
+                                        selected_user: self.summary_user.as_deref(),
+                                        users: &self.users,
+                                        done_users: &self.summary_done_users,
+                                        current_count: self.summary_current_count,
+                                        summary: self.summary_record.as_ref(),
+                                        busy: self.summary_busy,
+                                        error: self.summary_error.as_deref(),
+                                        ledger_filter: self.summary_ledger_filter,
+                                        raw_mode: self.summary_raw_mode,
+                                        zoom_pct: self.prefs.ui_zoom,
+                                        ui_font_size: self.prefs.ui_font_size,
+                                        body_font_size: self.prefs.body_font_size,
+                                        palette: &palette,
+                                    },
+                                    move |action, _w, cx| {
+                                        e_sum.update(cx, |this, cx| {
+                                            this.handle_summary_action(action, cx)
+                                        });
+                                    },
+                                )),
+                        )
+                        .into_any_element()
                 }
                 AppView::Mine => {
                     let e_mine = entity.clone();
                     let uid_text = self.mine_uid_input.read(cx).value().to_string();
-                    render_mine_view(
-                        MineViewProps {
-                            uid_input: &self.mine_uid_input,
-                            uid_text: &uid_text,
-                            uid_editing: self.mine_uid_editing,
-                            search_input: &self.mine_search_input,
-                            items: &self.mine_items,
-                            selected_key: self.mine_selected_key.as_deref(),
-                            total: self.mine_total,
-                            matched: self.mine_matched,
-                            has_more: self.mine_has_more,
-                            loading_more: self.mine_loading_more,
-                            targets: &self.mine_targets,
-                            selected_target: self.mine_selected_target.as_deref(),
-                            target_picker_open: self.mine_target_picker_open,
-                            meta: self.mine_meta.as_ref(),
-                            sync_state: &self.mine_sync,
-                            zoom_pct: self.prefs.ui_zoom,
-                            ui_font_size: self.prefs.ui_font_size,
-                            body_font_size: self.prefs.body_font_size,
-                            palette: &palette,
-                        },
-                        move |action, _w, cx| {
-                            e_mine.update(cx, |this, cx| this.handle_mine_action(action, cx));
-                        },
-                    )
+                    div()
+                        .flex_1()
+                        .w_full()
+                        .min_h_0()
+                        .px(px(10.0))
+                        .pb(px(10.0))
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(10.0))
+                                .bg(palette.bg)
+                                .border_1()
+                                .border_color(palette.line)
+                                .shadow_xs()
+                                .overflow_hidden()
+                                .child(render_mine_view(
+                                    MineViewProps {
+                                        uid_input: &self.mine_uid_input,
+                                        uid_text: &uid_text,
+                                        uid_editing: self.mine_uid_editing,
+                                        search_input: &self.mine_search_input,
+                                        items: &self.mine_items,
+                                        selected_key: self.mine_selected_key.as_deref(),
+                                        total: self.mine_total,
+                                        matched: self.mine_matched,
+                                        has_more: self.mine_has_more,
+                                        loading_more: self.mine_loading_more,
+                                        targets: &self.mine_targets,
+                                        selected_target: self.mine_selected_target.as_deref(),
+                                        target_picker_open: self.mine_target_picker_open,
+                                        meta: self.mine_meta.as_ref(),
+                                        sync_state: &self.mine_sync,
+                                        zoom_pct: self.prefs.ui_zoom,
+                                        ui_font_size: self.prefs.ui_font_size,
+                                        body_font_size: self.prefs.body_font_size,
+                                        palette: &palette,
+                                    },
+                                    move |action, _w, cx| {
+                                        e_mine.update(cx, |this, cx| {
+                                            this.handle_mine_action(action, cx)
+                                        });
+                                    },
+                                )),
+                        )
+                        .into_any_element()
                 }
             });
 
@@ -3477,12 +3540,14 @@ impl Render for DitingApp {
             );
         }
 
-        // 顶栏「字号」快捷浮层（透明外罩不遮视野，边调边实时预览）
+        // 顶栏「显示与排版」统一收纳浮层（紧凑/展开、字号缩放、三段主题、危险清空）
         if self.font_panel_open {
             let pop_scale = ui_scale(self.prefs.ui_zoom, self.prefs.ui_font_size);
-            let top_offset = px((38.0 * pop_scale).clamp(36.0, 52.0) + 6.0);
-            let card_w = px((248.0 * pop_scale.clamp(0.95, 1.35)).round());
+            let top_offset = px((50.0 * pop_scale).clamp(44.0, 62.0) + 2.0);
+            let card_w = px((264.0 * pop_scale.clamp(0.95, 1.35)).round());
             let e_close = entity.clone();
+            let e_dense = entity.clone();
+            let e_exp = entity.clone();
             let e_uf_dec = entity.clone();
             let e_uf_inc = entity.clone();
             let e_bf_dec = entity.clone();
@@ -3490,9 +3555,64 @@ impl Render for DitingApp {
             let e_zm_dec = entity.clone();
             let e_zm_inc = entity.clone();
             let e_rst = entity.clone();
+            let e_th_sys = entity.clone();
+            let e_th_light = entity.clone();
+            let e_th_dark = entity.clone();
+            let e_clear = entity.clone();
             let cur_ui = self.prefs.ui_font_size;
             let cur_body = self.prefs.body_font_size;
             let cur_zoom = self.prefs.ui_zoom;
+            let cur_dense = self.prefs.dense;
+            let cur_exp = self.prefs.default_expanded;
+            let cur_theme = self.prefs.theme;
+
+            let make_switch_row = |id: &'static str,
+                                   icon: IconName,
+                                   label: &'static str,
+                                   checked: bool,
+                                   cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+                h_flex()
+                    .id(id)
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .rounded(px(7.0))
+                    .items_center()
+                    .justify_between()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(palette.hover))
+                    .on_click(move |_, w, cx| cb(w, cx))
+                    .child(
+                        h_flex()
+                            .gap(px(8.0))
+                            .items_center()
+                            .child(
+                                svg()
+                                    .path(icon.path())
+                                    .size(px(14.0))
+                                    .text_color(palette.ink_2),
+                            )
+                            .child(div().text_xs().text_color(palette.ink).child(label)),
+                    )
+                    .child(
+                        div()
+                            .w(px(30.0))
+                            .h(px(17.0))
+                            .p(px(2.0))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .when(checked, |d| d.justify_end().bg(palette.accent))
+                            .when(!checked, |d| d.justify_start().bg(palette.line_strong))
+                            .child(
+                                div()
+                                    .w(px(13.0))
+                                    .h(px(13.0))
+                                    .rounded_full()
+                                    .bg(rgb(0xffffff)),
+                            ),
+                    )
+            };
 
             let make_pop_row = |id_dec: &'static str,
                                 id_inc: &'static str,
@@ -3502,6 +3622,8 @@ impl Render for DitingApp {
                                 on_inc: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
                 h_flex()
                     .w_full()
+                    .px(px(8.0))
+                    .py(px(3.0))
                     .items_center()
                     .justify_between()
                     .gap_3()
@@ -3515,9 +3637,9 @@ impl Render for DitingApp {
                                     .id(id_dec)
                                     .w(px(24.0))
                                     .h(px(24.0))
-                                    .rounded_sm()
+                                    .rounded(px(6.0))
                                     .border_1()
-                                    .border_color(palette.line_strong)
+                                    .border_color(palette.line)
                                     .bg(palette.bg)
                                     .flex()
                                     .items_center()
@@ -3525,17 +3647,17 @@ impl Render for DitingApp {
                                     .text_xs()
                                     .text_color(palette.ink)
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(palette.hover))
+                                    .hover(|s| s.bg(palette.hover).border_color(palette.line_strong))
                                     .on_click(move |_, w, cx| on_dec(w, cx))
                                     .child("−"),
                             )
                             .child(
                                 div()
-                                    .w(px(48.0))
+                                    .w(px(46.0))
                                     .text_center()
                                     .font_family("JetBrains Mono")
                                     .text_xs()
-                                    .text_color(palette.ink)
+                                    .text_color(palette.ink_2)
                                     .child(val),
                             )
                             .child(
@@ -3543,9 +3665,9 @@ impl Render for DitingApp {
                                     .id(id_inc)
                                     .w(px(24.0))
                                     .h(px(24.0))
-                                    .rounded_sm()
+                                    .rounded(px(6.0))
                                     .border_1()
-                                    .border_color(palette.line_strong)
+                                    .border_color(palette.line)
                                     .bg(palette.bg)
                                     .flex()
                                     .items_center()
@@ -3553,11 +3675,48 @@ impl Render for DitingApp {
                                     .text_xs()
                                     .text_color(palette.ink)
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(palette.hover))
+                                    .hover(|s| s.bg(palette.hover).border_color(palette.line_strong))
                                     .on_click(move |_, w, cx| on_inc(w, cx))
                                     .child("+"),
                             ),
                     )
+            };
+
+            let make_theme_seg = |id: &'static str,
+                                  label: &'static str,
+                                  active: bool,
+                                  cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+                div()
+                    .id(id)
+                    .flex_1()
+                    .h(px(26.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .cursor_pointer()
+                    .bg(if active {
+                        palette.card
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .when(active, |d| d.shadow_xs())
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if active { palette.ink } else { palette.ink_2 })
+                    .hover(move |s| {
+                        if active {
+                            s.bg(palette.card)
+                        } else {
+                            s.bg(palette.hover).text_color(palette.ink)
+                        }
+                    })
+                    .on_click(move |_, w, cx| cb(w, cx))
+                    .child(label)
             };
 
             root = root.child(
@@ -3576,11 +3735,11 @@ impl Render for DitingApp {
                             .id("font-panel-card")
                             .absolute()
                             .top(top_offset)
-                            .right(px(16.0))
+                            .right(px(116.0))
                             .w(card_w)
-                            .p_3()
-                            .gap_2p5()
-                            .rounded_lg()
+                            .p(px(8.0))
+                            .gap(px(4.0))
+                            .rounded(px(11.0))
                             .bg(palette.card)
                             .border_1()
                             .border_color(palette.line_strong)
@@ -3589,24 +3748,58 @@ impl Render for DitingApp {
                                 cx.stop_propagation();
                             })
                             .child(
+                                div()
+                                    .px(px(8.0))
+                                    .pt(px(2.0))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink_3)
+                                    .child("阅读排版"),
+                            )
+                            .child(make_switch_row(
+                                "pop-toggle-dense",
+                                IconName::LayoutList,
+                                "紧凑模式",
+                                cur_dense,
+                                Box::new(move |w, cx| {
+                                    e_dense.update(cx, |this, cx| {
+                                        this.handle_top_action(TopBarAction::ToggleDense, w, cx);
+                                    });
+                                }),
+                            ))
+                            .child(make_switch_row(
+                                "pop-toggle-expanded",
+                                IconName::UnfoldVertical,
+                                "默认展开全文",
+                                cur_exp,
+                                Box::new(move |w, cx| {
+                                    e_exp.update(cx, |this, cx| {
+                                        this.handle_top_action(
+                                            TopBarAction::ToggleDefaultExpanded,
+                                            w,
+                                            cx,
+                                        );
+                                    });
+                                }),
+                            ))
+                            .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(palette.line))
+                            .child(
                                 h_flex()
                                     .w_full()
+                                    .px(px(8.0))
                                     .items_center()
                                     .justify_between()
-                                    .pb_1()
-                                    .border_b_1()
-                                    .border_color(palette.line)
                                     .child(
                                         div()
-                                            .text_xs()
+                                            .text_size(px(11.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(palette.ink)
+                                            .text_color(palette.ink_3)
                                             .child("字号与缩放"),
                                     )
                                     .child(
                                         div()
                                             .id("pop-reset-typo")
-                                            .text_xs()
+                                            .text_size(px(11.5))
                                             .text_color(palette.accent)
                                             .cursor_pointer()
                                             .hover(|s| s.opacity(0.8))
@@ -3689,7 +3882,101 @@ impl Render for DitingApp {
                                         );
                                     });
                                 }),
-                            )),
+                            ))
+                            .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(palette.line))
+                            .child(
+                                div()
+                                    .px(px(8.0))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink_3)
+                                    .child("外观主题"),
+                            )
+                            .child(
+                                h_flex()
+                                    .mx(px(4.0))
+                                    .my(px(2.0))
+                                    .p(px(2.0))
+                                    .gap(px(2.0))
+                                    .rounded(px(8.0))
+                                    .bg(palette.bg)
+                                    .border_1()
+                                    .border_color(palette.line)
+                                    .child(make_theme_seg(
+                                        "pop-theme-sys",
+                                        "跟随系统",
+                                        cur_theme == ThemeMode::System,
+                                        Box::new(move |w, cx| {
+                                            e_th_sys.update(cx, |this, cx| {
+                                                this.handle_top_action(
+                                                    TopBarAction::SetTheme(ThemeMode::System),
+                                                    w,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                    ))
+                                    .child(make_theme_seg(
+                                        "pop-theme-light",
+                                        "浅色",
+                                        cur_theme == ThemeMode::Light,
+                                        Box::new(move |w, cx| {
+                                            e_th_light.update(cx, |this, cx| {
+                                                this.handle_top_action(
+                                                    TopBarAction::SetTheme(ThemeMode::Light),
+                                                    w,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                    ))
+                                    .child(make_theme_seg(
+                                        "pop-theme-dark",
+                                        "深色",
+                                        cur_theme == ThemeMode::Dark,
+                                        Box::new(move |w, cx| {
+                                            e_th_dark.update(cx, |this, cx| {
+                                                this.handle_top_action(
+                                                    TopBarAction::SetTheme(ThemeMode::Dark),
+                                                    w,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                    )),
+                            )
+                            .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(palette.line))
+                            .child(
+                                h_flex()
+                                    .id("pop-clear-feed")
+                                    .w_full()
+                                    .px(px(8.0))
+                                    .py(px(7.0))
+                                    .gap(px(8.0))
+                                    .rounded(px(7.0))
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(palette.danger_soft))
+                                    .on_click(move |_, w, cx| {
+                                        e_clear.update(cx, |this, cx| {
+                                            this.font_panel_open = false;
+                                            this.handle_top_action(TopBarAction::ClearFeed, w, cx);
+                                        });
+                                    })
+                                    .child(
+                                        svg()
+                                            .path(IconName::Trash.path())
+                                            .size(px(14.0))
+                                            .text_color(palette.danger),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(palette.danger)
+                                            .child("清空当前列表"),
+                                    ),
+                            ),
                     ),
             );
         }

@@ -1,20 +1,23 @@
-//! 自定义无边框融合标题栏（客户区交互控件 + 空白区原生拖拽 + 右侧系统窗口控制按钮）。
+//! 方案 D（轻盈浮岛现代版）+ D3（柔和淡彩微印章 24×24）自定义无边框融合标题栏。
 //!
 //! 关键说明：在 Windows 下，GPUI 的 `WindowControlArea::Drag` 会映射为 Win32 `HTCAPTION`，
-//! 操作系统会拦截其内部所有鼠标点击用于拖拽窗口。因此不能将交互按钮和输入框包在 `Drag` 内，
-//! 而是只把空白间隔区域标记为 `WindowControlArea::Drag`，确保所有功能按钮与输入框 100% 灵敏响应。
+//! 操作系统会拦截其内部所有鼠标点击用于拖拽窗口。因此仅将品牌字与空白间隔区标记为 `Drag`，
+//! 确保所有浮岛交互按钮与输入框 100% 灵敏响应。
 
 use std::collections::HashSet;
 
 use diting_core::models::StatusPayload;
 use diting_core::ui_prefs::{AppView, ThemeMode};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::theme::{ui_scale, DitingPalette};
 
+#[allow(dead_code)]
 pub enum TopBarAction {
     SwitchView(AppView),
     ToggleRunning,
@@ -27,7 +30,8 @@ pub enum TopBarAction {
     ToggleDefaultExpanded,
     ClearFeed,
     CycleTheme,
-    ToggleFontPanel,
+    SetTheme(ThemeMode),
+    ToggleDisplayPanel,
     ToggleAlwaysOnTop,
     OpenSettings,
 }
@@ -44,21 +48,38 @@ pub struct TopBarProps<'a> {
     pub sound_enabled: bool,
     pub dense: bool,
     pub default_expanded: bool,
-    pub theme_mode: ThemeMode,
     pub ui_zoom: u16,
     pub ui_font_size: u16,
     pub body_font_size: u16,
-    pub font_panel_open: bool,
+    pub display_panel_open: bool,
     pub always_on_top: bool,
+    pub is_maximized: bool,
     pub palette: &'a DitingPalette,
 }
 
-const KIND_CHIPS: &[(&str, &str)] = &[
+const KIND_STAMPS: &[(&str, &str)] = &[
     ("发帖", "帖"),
     ("评论", "评"),
     ("转发", "转"),
     ("追加", "追"),
 ];
+
+fn icon_svg(icon: IconName, sz: Pixels, color: Hsla) -> Svg {
+    svg()
+        .path(icon.path())
+        .flex_shrink_0()
+        .size(sz)
+        .text_color(color)
+}
+
+fn v_sep(p: &DitingPalette) -> Div {
+    div()
+        .w(px(1.0))
+        .h(px(15.0))
+        .mx(px(2.0))
+        .flex_shrink_0()
+        .bg(p.line_strong)
+}
 
 pub fn render_title_bar(
     props: TopBarProps<'_>,
@@ -66,9 +87,18 @@ pub fn render_title_bar(
 ) -> AnyElement {
     let p = props.palette;
     let u_scale = ui_scale(props.ui_zoom, props.ui_font_size);
-    let btn_px = px((12.0 * u_scale).clamp(10.0, 20.0));
-    let brand_px = px((16.0 * u_scale).clamp(14.0, 24.0));
-    let bar_h = px((38.0 * u_scale).clamp(36.0, 52.0));
+
+    let bar_h = px((50.0 * u_scale).clamp(44.0, 62.0));
+    let island_h = px((36.0 * u_scale).clamp(32.0, 46.0));
+    let ctl_h = px((26.0 * u_scale).clamp(24.0, 34.0));
+    let stamp_sz = px((24.0 * u_scale).clamp(22.0, 32.0));
+    let icon_sz = px((15.0 * u_scale).clamp(13.0, 19.0));
+    let sm_icon_sz = px((13.5 * u_scale).clamp(12.0, 17.0));
+    let win_icon_sz = px((11.5 * u_scale).clamp(10.0, 14.0));
+    let btn_px = px((12.5 * u_scale).clamp(11.0, 18.0));
+    let small_px = px((12.0 * u_scale).clamp(10.5, 17.0));
+    let brand_px = px((19.0 * u_scale).clamp(16.0, 26.0));
+    let search_w = px((184.0 * u_scale).clamp(140.0, 240.0));
 
     let on_run = on_action.clone();
     let on_v_feed = on_action.clone();
@@ -78,50 +108,102 @@ pub fn render_title_bar(
     let on_date = on_action.clone();
     let on_market = on_action.clone();
     let on_sound = on_action.clone();
-    let on_dense = on_action.clone();
-    let on_exp = on_action.clone();
-    let on_clr_feed = on_action.clone();
-    let on_theme = on_action.clone();
-    let on_font_panel = on_action.clone();
     let on_top = on_action.clone();
+    let on_display = on_action.clone();
     let on_settings = on_action.clone();
 
-    let status_dot = if props.status.running { p.ok } else { p.ink_3 };
+    let is_running = props.status.running;
+    let status_dot = if is_running { p.ok } else { p.ink_3 };
+    let run_tip = if is_running {
+        "监控运行中（点击暂停）"
+    } else {
+        "监控已暂停（点击恢复）"
+    };
+    let display_active = props.display_panel_open
+        || props.dense
+        || props.default_expanded
+        || props.ui_zoom != 100
+        || props.ui_font_size != diting_core::ui_prefs::UI_FONT_DEFAULT
+        || props.body_font_size != diting_core::ui_prefs::BODY_FONT_DEFAULT;
 
-    let mut kind_row = h_flex().gap_1().items_center().flex_shrink_0();
-    for &(kind, short) in KIND_CHIPS {
-        let active = !props.kind_off.contains(kind);
-        let k_owned = kind.to_string();
-        let on_k = on_action.clone();
-        kind_row = kind_row.child(
+    // 1. 左侧：品牌字（可拖拽）+ 演示徽章 + 监控状态胶囊
+    let left_brand = h_flex()
+        .gap(px(8.0))
+        .items_center()
+        .flex_shrink_0()
+        .child(
             div()
-                .id(SharedString::from(format!("kind-chip-{kind}")))
-                .px(px(6.0))
-                .py(px(2.0))
-                .rounded_sm()
-                .text_size(btn_px)
+                .h(island_h)
+                .flex()
+                .items_center()
+                .font_family("Diting Serif")
+                .font_weight(FontWeight::BOLD)
+                .text_size(brand_px)
+                .text_color(p.ink)
+                .window_control_area(WindowControlArea::Drag)
+                .child("谛听"),
+        )
+        .when(props.status.mode == "mock", |el| {
+            el.child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(5.0))
+                    .bg(p.warn_soft)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.warn)
+                    .child("演示"),
+            )
+        })
+        .child(
+            h_flex()
+                .id("topbar-toggle-run")
+                .gap(px(6.0))
+                .h(px((24.0 * u_scale).clamp(22.0, 32.0)))
+                .px(px(9.0))
+                .rounded_full()
+                .bg(p.card)
+                .border_1()
+                .border_color(p.line)
+                .shadow_xs()
+                .items_center()
                 .cursor_pointer()
-                .bg(if active {
-                    p.accent_soft
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .text_color(if active { p.accent } else { p.ink_3 })
-                .hover(|s| s.bg(p.hover))
-                .on_click(move |_, w, cx| on_k(TopBarAction::ToggleKind(k_owned.clone()), w, cx))
-                .child(short),
+                .hover(|s| s.bg(p.card_hover).border_color(p.line_strong))
+                .tooltip(move |w, cx| Tooltip::new(run_tip).build(w, cx))
+                .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
+                .child(
+                    div()
+                        .w(px(7.0))
+                        .h(px(7.0))
+                        .rounded_full()
+                        .bg(status_dot)
+                        .when(props.status.running, |d| {
+                            d.border_1().border_color(p.ok_soft)
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(small_px)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.ink_2)
+                        .child(if props.status.running { "监控中" } else { "已暂停" }),
+                ),
         );
-    }
 
-    let make_tool_btn = |id: &'static str,
-                         label: String,
-                         active: bool,
-                         cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+    // 2. 主浮岛：分段视图导航 +（动态视图下）搜索框 + D3 淡彩微印章 + 日期
+    let make_nav_tab = |id: &'static str,
+                        label: &'static str,
+                        active: bool,
+                        cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
         div()
             .id(id)
-            .px(px(5.5))
-            .py(px(2.0))
-            .rounded_sm()
+            .h(ctl_h)
+            .px(px(10.0))
+            .rounded(px(7.0))
+            .flex()
+            .items_center()
+            .justify_center()
             .text_size(btn_px)
             .cursor_pointer()
             .bg(if active {
@@ -130,359 +212,383 @@ pub fn render_title_bar(
                 gpui_kit::transparent_black()
             })
             .text_color(if active { p.accent } else { p.ink_2 })
-            .hover(|s| s.bg(p.hover).text_color(p.ink))
+            .font_weight(if active {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::MEDIUM
+            })
+            .hover(move |s| {
+                if active {
+                    s.bg(p.accent_soft)
+                } else {
+                    s.bg(p.hover).text_color(p.ink)
+                }
+            })
             .on_click(move |_, w, cx| cb(w, cx))
             .child(label)
     };
 
-    // 右侧 Windows 原生窗口控制按钮（最小化 / 最大化 / 关闭）
+    let nav_seg = h_flex()
+        .gap(px(2.0))
+        .items_center()
+        .flex_shrink_0()
+        .child(make_nav_tab(
+            "nav-view-feed",
+            "动态",
+            props.active_view == AppView::Feed,
+            Box::new(move |w, cx| on_v_feed(TopBarAction::SwitchView(AppView::Feed), w, cx)),
+        ))
+        .child(make_nav_tab(
+            "nav-view-summary",
+            "日报",
+            props.active_view == AppView::Summary,
+            Box::new(move |w, cx| on_v_sum(TopBarAction::SwitchView(AppView::Summary), w, cx)),
+        ))
+        .child(make_nav_tab(
+            "nav-view-mine",
+            "我的",
+            props.active_view == AppView::Mine,
+            Box::new(move |w, cx| on_v_mine(TopBarAction::SwitchView(AppView::Mine), w, cx)),
+        ));
+
+    // D3 柔和淡彩微印章（24×24，无圆点，4 色拉明区分）
+    let mut d3_stamps = h_flex().gap(px(4.0)).items_center().flex_shrink_0();
+    for &(kind, short) in KIND_STAMPS {
+        let active = !props.kind_off.contains(kind);
+        let (kfg, kbg, kbd) = p.kind_stamp_colors(kind);
+        let k_owned = kind.to_string();
+        let on_k = on_action.clone();
+        let tip_txt = if active {
+            format!("{kind}：显示中（点击隐藏）")
+        } else {
+            format!("{kind}：已隐藏（点击显示）")
+        };
+
+        d3_stamps = d3_stamps.child(
+            div()
+                .id(SharedString::from(format!("kind-stamp-{kind}")))
+                .w(stamp_sz)
+                .h(stamp_sz)
+                .rounded(px(6.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(if active { kbd } else { p.line })
+                .bg(if active {
+                    kbg
+                } else {
+                    gpui_kit::transparent_black()
+                })
+                .text_size(small_px)
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active { kfg } else { p.ink_3 })
+                .when(!active, |d| d.opacity(0.65))
+                .cursor_pointer()
+                .hover(move |s| {
+                    if active {
+                        s.opacity(0.86)
+                    } else {
+                        s.opacity(1.0)
+                            .border_color(p.line_strong)
+                            .text_color(p.ink_2)
+                    }
+                })
+                .tooltip(move |w, cx| Tooltip::new(tip_txt.clone()).build(w, cx))
+                .on_click(move |_, w, cx| on_k(TopBarAction::ToggleKind(k_owned.clone()), w, cx))
+                .child(short),
+        );
+    }
+
+    let date_active = props.date_label.is_some();
+    let date_text = props.date_label.unwrap_or_else(|| "日期".to_string());
+    let date_btn = h_flex()
+        .id("topbar-date-btn")
+        .h(ctl_h)
+        .px(px(9.0))
+        .gap(px(5.0))
+        .rounded(px(7.0))
+        .items_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .bg(if date_active {
+            p.accent_soft
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .text_size(small_px)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if date_active { p.accent } else { p.ink_2 })
+        .hover(move |s| {
+            if date_active {
+                s.bg(p.accent_soft)
+            } else {
+                s.bg(p.hover).text_color(p.ink)
+            }
+        })
+        .tooltip(|w, cx| Tooltip::new("按日期查看历史动态").build(w, cx))
+        .on_click(move |_, w, cx| on_date(TopBarAction::OpenDatePicker, w, cx))
+        .child(icon_svg(
+            IconName::Calendar,
+            sm_icon_sz,
+            if date_active { p.accent } else { p.ink_2 },
+        ))
+        .child(date_text);
+
+    let main_island = h_flex()
+        .h(island_h)
+        .px(px(6.0))
+        .gap(px(5.0))
+        .items_center()
+        .rounded(px(10.0))
+        .bg(p.card)
+        .border_1()
+        .border_color(p.line)
+        .shadow_xs()
+        .child(nav_seg)
+        .when(props.active_view == AppView::Feed, |island| {
+            island
+                .child(v_sep(p))
+                .child(
+                    h_flex()
+                        .h(ctl_h)
+                        .w(search_w)
+                        .min_w(px(120.0))
+                        .px(px(7.0))
+                        .gap(px(5.0))
+                        .items_center()
+                        .rounded(px(7.0))
+                        .bg(p.bg)
+                        .child(icon_svg(IconName::Search, sm_icon_sz, p.ink_3))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    Input::new(props.search_input)
+                                        .xsmall()
+                                        .appearance(false)
+                                        .bordered(false),
+                                ),
+                        )
+                        .when_some(props.search_info, |el, info| {
+                            el.child(
+                                div()
+                                    .font_family("JetBrains Mono")
+                                    .text_size(px(11.0))
+                                    .text_color(p.accent)
+                                    .flex_shrink_0()
+                                    .child(info),
+                            )
+                        })
+                        .when(props.search_active, |el| {
+                            el.child(
+                                div()
+                                    .id("topbar-clear-search")
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .flex_shrink_0()
+                                    .hover(|s| s.bg(p.hover))
+                                    .tooltip(|w, cx| Tooltip::new("清空搜索").build(w, cx))
+                                    .on_click(move |_, w, cx| {
+                                        on_clear(TopBarAction::ClearSearch, w, cx);
+                                    })
+                                    .child(icon_svg(IconName::X, px(12.0), p.ink_3)),
+                            )
+                        }),
+                )
+                .child(v_sep(p))
+                .child(d3_stamps)
+                .child(v_sep(p))
+                .child(date_btn)
+        });
+
+    // 3. 右侧工具浮岛（纯图标 + 原生悬停 Tooltip）
+    let icon_btn_sz = px((28.0 * u_scale).clamp(26.0, 36.0));
+    let make_icon_btn = |id: &'static str,
+                         icon: IconName,
+                         tip: &'static str,
+                         active: bool,
+                         cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
+        let fg = if active { p.accent } else { p.ink_2 };
+        div()
+            .id(id)
+            .w(icon_btn_sz)
+            .h(icon_btn_sz)
+            .rounded(px(7.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(if active {
+                p.accent_soft
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .hover(move |s| {
+                if active {
+                    s.bg(p.accent_soft)
+                } else {
+                    s.bg(p.hover)
+                }
+            })
+            .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+            .on_click(move |_, w, cx| cb(w, cx))
+            .child(icon_svg(icon, icon_sz, fg))
+    };
+
+    let right_dock = h_flex()
+        .h(island_h)
+        .px(px(4.0))
+        .gap(px(2.0))
+        .items_center()
+        .flex_shrink_0()
+        .rounded(px(10.0))
+        .bg(p.card)
+        .border_1()
+        .border_color(p.line)
+        .shadow_xs()
+        .child(make_icon_btn(
+            "btn-market",
+            IconName::ChartLine,
+            if props.show_market {
+                "大盘行情条：已开启（点击隐藏）"
+            } else {
+                "大盘行情条：已隐藏（点击显示）"
+            },
+            props.show_market,
+            Box::new(move |w, cx| on_market(TopBarAction::ToggleMarket, w, cx)),
+        ))
+        .child(make_icon_btn(
+            "btn-sound",
+            if props.sound_enabled {
+                IconName::Volume2
+            } else {
+                IconName::VolumeX
+            },
+            if props.sound_enabled {
+                "声音提示：开启（点击静音）"
+            } else {
+                "声音提示：静音（点击开启）"
+            },
+            props.sound_enabled,
+            Box::new(move |w, cx| on_sound(TopBarAction::ToggleSound, w, cx)),
+        ))
+        .child(make_icon_btn(
+            "btn-pin",
+            IconName::Pin,
+            if props.always_on_top {
+                "窗口置顶：已开启（点击取消）"
+            } else {
+                "窗口置顶"
+            },
+            props.always_on_top,
+            Box::new(move |w, cx| on_top(TopBarAction::ToggleAlwaysOnTop, w, cx)),
+        ))
+        .child(v_sep(p))
+        .child(make_icon_btn(
+            "btn-display-panel",
+            IconName::SlidersHorizontal,
+            "显示、排版、字号、主题与清空",
+            display_active,
+            Box::new(move |w, cx| on_display(TopBarAction::ToggleDisplayPanel, w, cx)),
+        ))
+        .child(make_icon_btn(
+            "btn-settings",
+            IconName::Settings,
+            "设置",
+            false,
+            Box::new(move |w, cx| on_settings(TopBarAction::OpenSettings, w, cx)),
+        ));
+
+    // 4. 最右侧 Windows 原生矢量窗口控制按钮（最小化 / 最大化或还原 / 关闭）
+    let win_btn_sz = px((32.0 * u_scale).clamp(28.0, 38.0));
     let win_controls = h_flex()
-        .h_full()
+        .h(island_h)
+        .gap(px(2.0))
+        .pr(px(4.0))
         .items_center()
         .flex_shrink_0()
         .child(
             div()
                 .id("win-ctrl-min")
-                .w(px(36.0))
-                .h_full()
+                .w(win_btn_sz)
+                .h(win_btn_sz)
+                .rounded(px(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_xs()
                 .text_color(p.ink_2)
                 .hover(|s| s.bg(p.hover).text_color(p.ink))
                 .window_control_area(WindowControlArea::Min)
-                .child("─"),
+                .child(Icon::new(IconName::WindowMinimize).size(win_icon_sz)),
         )
         .child(
             div()
                 .id("win-ctrl-max")
-                .w(px(36.0))
-                .h_full()
+                .w(win_btn_sz)
+                .h(win_btn_sz)
+                .rounded(px(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_xs()
                 .text_color(p.ink_2)
                 .hover(|s| s.bg(p.hover).text_color(p.ink))
                 .window_control_area(WindowControlArea::Max)
-                .child("□"),
+                .child(
+                    Icon::new(if props.is_maximized {
+                        IconName::WindowRestore
+                    } else {
+                        IconName::WindowMaximize
+                    })
+                    .size(win_icon_sz),
+                ),
         )
         .child(
             div()
                 .id("win-ctrl-close")
-                .w(px(36.0))
-                .h_full()
+                .w(win_btn_sz)
+                .h(win_btn_sz)
+                .rounded(px(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_xs()
                 .text_color(p.ink_2)
-                .hover(|s| s.bg(p.danger).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(rgb(0xe81123)).text_color(rgb(0xffffff)))
                 .window_control_area(WindowControlArea::Close)
-                .child("×"),
+                .child(Icon::new(IconName::WindowClose).size(win_icon_sz)),
         );
 
     h_flex()
         .w_full()
         .h(bar_h)
         .flex_shrink_0()
-        .pl_3()
+        .pl(px(14.0))
+        .pr(px(6.0))
+        .py(px(6.0))
         .items_center()
-        .gap_2()
-        .bg(p.chrome)
-        .border_b_1()
-        .border_color(p.line)
-        // 左侧：品牌字（可拖拽） + 演示徽章 + 启停监控按钮（客户区可点击）
-        .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .flex_shrink_0()
-                .child(
-                    div()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .font_family("Diting Serif")
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(brand_px)
-                        .text_color(p.ink)
-                        .window_control_area(WindowControlArea::Drag)
-                        .child("谛听"),
-                )
-                .when(props.status.mode == "mock", |el| {
-                    el.child(
-                        div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(p.warn_soft)
-                            .text_xs()
-                            .text_color(p.warn)
-                            .child("演示"),
-                    )
-                })
-                .child(
-                    h_flex()
-                        .id("topbar-toggle-run")
-                        .gap_1p5()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(p.card)
-                        .border_1()
-                        .border_color(p.line)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(p.hover))
-                        .on_click(move |_, w, cx| on_run(TopBarAction::ToggleRunning, w, cx))
-                        .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(status_dot))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.ink_2)
-                                .child(if props.status.running { "监控中" } else { "已暂停" }),
-                        ),
-                )
-                // 一级视图切换分段控件：动态 | 日报 | 我的
-                .child(
-                    h_flex()
-                        .p_0p5()
-                        .gap_0p5()
-                        .rounded_md()
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.line)
-                        .child(
-                            div()
-                                .id("nav-view-feed")
-                                .px(px(8.0))
-                                .py(px(2.0))
-                                .rounded_sm()
-                                .text_size(btn_px)
-                                .cursor_pointer()
-                                .bg(if props.active_view == AppView::Feed {
-                                    p.card
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .text_color(if props.active_view == AppView::Feed {
-                                    p.accent
-                                } else {
-                                    p.ink_2
-                                })
-                                .font_weight(if props.active_view == AppView::Feed {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .on_click(move |_, w, cx| {
-                                    on_v_feed(TopBarAction::SwitchView(AppView::Feed), w, cx);
-                                })
-                                .child("动态"),
-                        )
-                        .child(
-                            div()
-                                .id("nav-view-summary")
-                                .px(px(8.0))
-                                .py(px(2.0))
-                                .rounded_sm()
-                                .text_size(btn_px)
-                                .cursor_pointer()
-                                .bg(if props.active_view == AppView::Summary {
-                                    p.card
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .text_color(if props.active_view == AppView::Summary {
-                                    p.accent
-                                } else {
-                                    p.ink_2
-                                })
-                                .font_weight(if props.active_view == AppView::Summary {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .on_click(move |_, w, cx| {
-                                    on_v_sum(TopBarAction::SwitchView(AppView::Summary), w, cx);
-                                })
-                                .child("日报"),
-                        )
-                        .child(
-                            div()
-                                .id("nav-view-mine")
-                                .px(px(8.0))
-                                .py(px(2.0))
-                                .rounded_sm()
-                                .text_size(btn_px)
-                                .cursor_pointer()
-                                .bg(if props.active_view == AppView::Mine {
-                                    p.card
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .text_color(if props.active_view == AppView::Mine {
-                                    p.accent
-                                } else {
-                                    p.ink_2
-                                })
-                                .font_weight(if props.active_view == AppView::Mine {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .on_click(move |_, w, cx| {
-                                    on_v_mine(TopBarAction::SwitchView(AppView::Mine), w, cx);
-                                })
-                                .child("我的"),
-                        ),
-                ),
-        )
-        // 中间：仅在「动态」视图下显示搜索框与类型/日期过滤（仅搜索框弹性缩放，避免高缩放下截断「日期」按钮）
-        .when(props.active_view == AppView::Feed, |bar| {
-            bar.child(
-                h_flex()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .max_w(px(360.0))
-                    .gap(px(4.0))
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(64.0))
-                            .max_w(px(150.0))
-                            .child(Input::new(props.search_input).small()),
-                    )
-                    .when(props.search_active, |el| {
-                        el.child(
-                            div()
-                                .id("topbar-clear-search")
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .text_xs()
-                                .text_color(p.ink_3)
-                                .cursor_pointer()
-                                .flex_shrink_0()
-                                .hover(|s| s.bg(p.hover).text_color(p.ink))
-                                .on_click(move |_, w, cx| {
-                                    on_clear(TopBarAction::ClearSearch, w, cx);
-                                })
-                                .child("清除"),
-                        )
-                    })
-                    .when_some(props.search_info, |el, info| {
-                        el.child(
-                            div()
-                                .font_family("JetBrains Mono")
-                                .text_xs()
-                                .text_color(p.ink_3)
-                                .flex_shrink_0()
-                                .child(info),
-                        )
-                    })
-                    .child(kind_row)
-                    .child(
-                        div()
-                            .id("topbar-date-btn")
-                            .px(px(6.0))
-                            .py(px(2.0))
-                            .rounded_sm()
-                            .text_size(btn_px)
-                            .cursor_pointer()
-                            .flex_shrink_0()
-                            .bg(if props.date_label.is_some() {
-                                p.accent_soft
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .text_color(if props.date_label.is_some() {
-                                p.accent
-                            } else {
-                                p.ink_2
-                            })
-                            .hover(|s| s.bg(p.hover).text_color(p.ink))
-                            .on_click(move |_, w, cx| {
-                                on_date(TopBarAction::OpenDatePicker, w, cx);
-                            })
-                            .child(props.date_label.unwrap_or_else(|| "日期".to_string())),
-                    ),
-            )
-        })
-        // 中间弹性拖拽区：按住空白处可自由拖拽窗口、双击最大化
+        .gap(px(10.0))
+        .bg(p.canvas)
+        .child(left_brand)
+        .child(main_island)
+        // 弹性空白拖拽区：按住拖动窗口、双击最大化
         .child(
             div()
                 .flex_1()
-                .min_w(px(8.0))
+                .min_w(px(16.0))
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )
-        // 右侧：工具按钮（纯客户区，100% 可点击）
-        .child(
-            h_flex()
-                .gap(px(2.0))
-                .items_center()
-                .flex_shrink_0()
-                .child(make_tool_btn(
-                    "btn-market",
-                    "大盘".to_string(),
-                    props.show_market,
-                    Box::new(move |w, cx| on_market(TopBarAction::ToggleMarket, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-sound",
-                    if props.sound_enabled { "声音" } else { "静音" }.to_string(),
-                    props.sound_enabled,
-                    Box::new(move |w, cx| on_sound(TopBarAction::ToggleSound, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-dense",
-                    "紧凑".to_string(),
-                    props.dense,
-                    Box::new(move |w, cx| on_dense(TopBarAction::ToggleDense, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-def-exp",
-                    "展开".to_string(),
-                    props.default_expanded,
-                    Box::new(move |w, cx| on_exp(TopBarAction::ToggleDefaultExpanded, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-clear-feed",
-                    "清空".to_string(),
-                    false,
-                    Box::new(move |w, cx| on_clr_feed(TopBarAction::ClearFeed, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-theme",
-                    props.theme_mode.label().to_string(),
-                    false,
-                    Box::new(move |w, cx| on_theme(TopBarAction::CycleTheme, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-pin",
-                    "置顶".to_string(),
-                    props.always_on_top,
-                    Box::new(move |w, cx| on_top(TopBarAction::ToggleAlwaysOnTop, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-font-panel",
-                    "字号".to_string(),
-                    props.font_panel_open
-                        || props.ui_zoom != 100
-                        || props.ui_font_size != diting_core::ui_prefs::UI_FONT_DEFAULT
-                        || props.body_font_size != diting_core::ui_prefs::BODY_FONT_DEFAULT,
-                    Box::new(move |w, cx| on_font_panel(TopBarAction::ToggleFontPanel, w, cx)),
-                ))
-                .child(make_tool_btn(
-                    "btn-settings",
-                    "设置".to_string(),
-                    false,
-                    Box::new(move |w, cx| on_settings(TopBarAction::OpenSettings, w, cx)),
-                )),
-        )
+        .child(right_dock)
         .child(win_controls)
         .into_any_element()
 }

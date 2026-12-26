@@ -22,6 +22,8 @@ pub fn register_embedded_fonts(cx: &App) {
 #[derive(Debug, Clone, Copy)]
 pub struct DitingPalette {
     pub is_dark: bool,
+    /// 浮岛顶栏与卡片工作区外层柔和底板色
+    pub canvas: Hsla,
     pub chrome: Hsla,
     pub side_bg: Hsla,
     pub bg: Hsla,
@@ -38,33 +40,40 @@ pub struct DitingPalette {
     pub stock_red: Hsla,
     pub stock_red_soft: Hsla,
     pub ok: Hsla,
+    pub ok_soft: Hsla,
     pub warn: Hsla,
     pub warn_soft: Hsla,
     pub danger: Hsla,
+    pub danger_soft: Hsla,
     pub sel: Hsla,
     pub new_glow: Hsla,
     pub k_post_fg: Hsla,
     pub k_post_bg: Hsla,
+    pub k_post_bd: Hsla,
     pub k_reply_fg: Hsla,
     pub k_reply_bg: Hsla,
+    pub k_reply_bd: Hsla,
     pub k_repost_fg: Hsla,
     pub k_repost_bg: Hsla,
+    pub k_repost_bd: Hsla,
     pub k_append_fg: Hsla,
     pub k_append_bg: Hsla,
+    pub k_append_bd: Hsla,
 }
 
 impl DitingPalette {
     pub fn light() -> Self {
         Self {
             is_dark: false,
+            canvas: rgb(0xe9edf3).into(),
             chrome: rgb(0xeff1f5).into(),
             side_bg: rgb(0xf6f7fa).into(),
             bg: rgb(0xf3f4f7).into(),
             card: rgb(0xffffff).into(),
             card_hover: rgb(0xfcfdff).into(),
-            hover: rgba(0x0f172a0d).into(),
-            line: rgba(0x0f172a14).into(),
-            line_strong: rgba(0x0f172a24).into(),
+            hover: rgba(0x0f172a0e).into(),
+            line: rgba(0x0f172a15).into(),
+            line_strong: rgba(0x0f172a26).into(),
             ink: rgb(0x181c24).into(),
             ink_2: rgb(0x4a5262).into(),
             ink_3: rgb(0x868e9e).into(),
@@ -73,54 +82,68 @@ impl DitingPalette {
             stock_red: rgb(0xd9383a).into(),
             stock_red_soft: rgba(0xd9383a17).into(),
             ok: rgb(0x1ba784).into(),
+            ok_soft: rgba(0x1ba7841f).into(),
             warn: rgb(0xd6a01d).into(),
             warn_soft: rgba(0xd6a01d24).into(),
-            danger: rgb(0xed5126).into(),
+            danger: rgb(0xe5484d).into(),
+            danger_soft: rgba(0xe5484d1a).into(),
             sel: rgb(0xdbeafe).into(),
             new_glow: rgb(0xfff6d9).into(),
-            k_post_fg: rgb(0x0a8f5b).into(),
-            k_post_bg: rgb(0xe4f5ec).into(),
-            k_reply_fg: rgb(0x1d4ed8).into(),
-            k_reply_bg: rgb(0xe9eefb).into(),
-            k_repost_fg: rgb(0xc2620a).into(),
-            k_repost_bg: rgb(0xfdf1e2).into(),
-            k_append_fg: rgb(0xb3550f).into(),
-            k_append_bg: rgb(0xf6ece0).into(),
+            k_post_fg: rgb(0x0b875b).into(),
+            k_post_bg: rgba(0x0b875b1c).into(),
+            k_post_bd: rgba(0x0b875b38).into(),
+            k_reply_fg: rgb(0x1d5fd6).into(),
+            k_reply_bg: rgba(0x1d5fd61a).into(),
+            k_reply_bd: rgba(0x1d5fd638).into(),
+            k_repost_fg: rgb(0xc26a0a).into(),
+            k_repost_bg: rgba(0xc26a0a1c).into(),
+            k_repost_bd: rgba(0xc26a0a38).into(),
+            // 靛紫色系，与转发的琥珀色明确区分
+            k_append_fg: rgb(0x7c4dff).into(),
+            k_append_bg: rgba(0x7c4dff1a).into(),
+            k_append_bd: rgba(0x7c4dff38).into(),
         }
     }
 
     pub fn dark() -> Self {
         Self {
             is_dark: true,
+            canvas: rgb(0x0c0f15).into(),
             chrome: rgb(0x11141a).into(),
             side_bg: rgb(0x151921).into(),
-            bg: rgb(0x0f1218).into(),
-            card: rgb(0x1a1e27).into(),
-            card_hover: rgb(0x202530).into(),
-            hover: rgba(0xffffff0f).into(),
-            line: rgba(0xffffff14).into(),
-            line_strong: rgba(0xffffff26).into(),
+            bg: rgb(0x12161e).into(),
+            card: rgb(0x1a1f29).into(),
+            card_hover: rgb(0x202633).into(),
+            hover: rgba(0xffffff11).into(),
+            line: rgba(0xffffff15).into(),
+            line_strong: rgba(0xffffff29).into(),
             ink: rgb(0xe8ebf1).into(),
             ink_2: rgb(0xb2b9c7).into(),
-            ink_3: rgb(0x747d8f).into(),
+            ink_3: rgb(0x768094).into(),
             accent: rgb(0x5aa3e0).into(),
             accent_soft: rgb(0x1d2f42).into(),
             stock_red: rgb(0xf26161).into(),
-            stock_red_soft: rgba(0xf2616124).into(),
+            stock_red_soft: rgba(0xf2616126).into(),
             ok: rgb(0x3fc39e).into(),
+            ok_soft: rgba(0x3fc39e26).into(),
             warn: rgb(0xe0b04a).into(),
             warn_soft: rgba(0xe0b04a29).into(),
-            danger: rgb(0xed5126).into(),
+            danger: rgb(0xf26161).into(),
+            danger_soft: rgba(0xf2616124).into(),
             sel: rgb(0x243b55).into(),
             new_glow: rgb(0x3a3320).into(),
             k_post_fg: rgb(0x4fd39c).into(),
-            k_post_bg: rgb(0x17352a).into(),
-            k_reply_fg: rgb(0x8fb0ff).into(),
-            k_reply_bg: rgb(0x1f2a45).into(),
-            k_repost_fg: rgb(0xf0a352).into(),
-            k_repost_bg: rgb(0x3a2a16).into(),
-            k_append_fg: rgb(0xe59a5c).into(),
-            k_append_bg: rgb(0x362619).into(),
+            k_post_bg: rgba(0x4fd39c24).into(),
+            k_post_bd: rgba(0x4fd39c47).into(),
+            k_reply_fg: rgb(0x7eb0ff).into(),
+            k_reply_bg: rgba(0x7eb0ff24).into(),
+            k_reply_bd: rgba(0x7eb0ff47).into(),
+            k_repost_fg: rgb(0xf3aa58).into(),
+            k_repost_bg: rgba(0xf3aa5824).into(),
+            k_repost_bd: rgba(0xf3aa5847).into(),
+            k_append_fg: rgb(0xb694ff).into(),
+            k_append_bg: rgba(0xb694ff26).into(),
+            k_append_bd: rgba(0xb694ff47).into(),
         }
     }
 
@@ -137,12 +160,18 @@ impl DitingPalette {
     }
 
     pub fn kind_colors(&self, kind: &str) -> (Hsla, Hsla) {
+        let (fg, bg, _) = self.kind_stamp_colors(kind);
+        (fg, bg)
+    }
+
+    /// D3 柔和淡彩微印章三元组 `(文字色, 淡彩底色, 细描边色)`。
+    pub fn kind_stamp_colors(&self, kind: &str) -> (Hsla, Hsla, Hsla) {
         match kind {
-            "发帖" | "推文" => (self.k_post_fg, self.k_post_bg),
-            "评论" => (self.k_reply_fg, self.k_reply_bg),
-            "转发" | "转推" => (self.k_repost_fg, self.k_repost_bg),
-            "追加" => (self.k_append_fg, self.k_append_bg),
-            _ => (self.ink_2, self.hover),
+            "发帖" | "推文" => (self.k_post_fg, self.k_post_bg, self.k_post_bd),
+            "评论" => (self.k_reply_fg, self.k_reply_bg, self.k_reply_bd),
+            "转发" | "转推" => (self.k_repost_fg, self.k_repost_bg, self.k_repost_bd),
+            "追加" => (self.k_append_fg, self.k_append_bg, self.k_append_bd),
+            _ => (self.ink_2, self.hover, self.line),
         }
     }
 }

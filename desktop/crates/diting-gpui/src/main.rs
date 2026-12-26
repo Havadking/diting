@@ -7,13 +7,53 @@ mod theme;
 mod ui;
 mod utils;
 
+use std::borrow::Cow;
+
 use diting_core::config::load_desktop_settings;
 use diting_core::engine::MonitorEngine;
 use diting_core::models::{DesktopSettingsPatch, SavedWindowState};
 use diting_core::paths::DataPaths;
+use gpui_kit::assets::icon_assets;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use tokio::sync::mpsc;
+
+icon_assets!(
+    ExtraIcons,
+    [
+        ChartLine,
+        Volume2,
+        VolumeX,
+        Pin,
+        SlidersHorizontal,
+        LayoutList,
+        UnfoldVertical,
+        Trash,
+        X,
+    ]
+);
+
+/// 组合资产源：优先加载顶栏与浮层额外选用的 Lucide 矢量图标，其余回落到 `gpui-kit` 默认组件图标包。
+struct DitingAssets;
+
+impl AssetSource for DitingAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(bytes) = ExtraIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut items = gpui_kit::assets::Assets.list(path)?;
+        for extra in ExtraIcons.list(path)? {
+            if !items.contains(&extra) {
+                items.push(extra);
+            }
+        }
+        Ok(items)
+    }
+}
 
 use crate::app::DitingApp;
 use crate::cli::parse_cli_args;
@@ -124,7 +164,7 @@ fn main() {
 
     // 5. 启动 GPUI 原生窗口主循环
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(DitingAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             register_embedded_fonts(cx);
@@ -189,4 +229,41 @@ fn main() {
         });
 
     drop(tokio_rt);
+}
+
+#[cfg(test)]
+mod asset_tests {
+    use super::DitingAssets;
+    use gpui_kit::assets::IconName;
+    use gpui_kit::AssetSource;
+
+    #[test]
+    fn all_topbar_and_popover_icons_resolve_non_empty() {
+        let icons = [
+            IconName::Search,
+            IconName::Calendar,
+            IconName::ChartLine,
+            IconName::Volume2,
+            IconName::VolumeX,
+            IconName::Pin,
+            IconName::SlidersHorizontal,
+            IconName::Settings,
+            IconName::LayoutList,
+            IconName::UnfoldVertical,
+            IconName::Trash,
+            IconName::X,
+            IconName::WindowMinimize,
+            IconName::WindowMaximize,
+            IconName::WindowRestore,
+            IconName::WindowClose,
+        ];
+        for icon in icons {
+            let path = icon.path();
+            let loaded = DitingAssets
+                .load(path.as_ref())
+                .expect("asset load error")
+                .unwrap_or_else(|| panic!("missing icon asset: {path}"));
+            assert!(!loaded.is_empty(), "empty icon asset: {path}");
+        }
+    }
 }

@@ -389,9 +389,12 @@ pub fn render_sidebar(
         .w(width)
         .h_full()
         .flex_shrink_0()
+        .rounded(px(10.0))
         .bg(p.side_bg)
-        .border_r_1()
+        .border_1()
         .border_color(p.line)
+        .shadow_xs()
+        .overflow_hidden()
         .child(
             div()
                 .id("sidebar-scroll")
