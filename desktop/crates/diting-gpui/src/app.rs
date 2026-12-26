@@ -1,7 +1,9 @@
 //! 谛听 GPUI 主视图协调器：虚拟动态流、事件总线桥接、搜索、配图缓存、托盘与设置弹窗。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,8 +44,8 @@ use crate::ui::date_picker::{
     render_date_picker_modal, DateFilter, DatePickerAction, DatePickerProps,
 };
 use crate::ui::feed_card::{
-    date_start_row_index, render_feed_row, render_sticky_date_bar, resolve_sticky_date,
-    FeedCardAction, FeedRow, StickyDateAction,
+    date_start_row_index, pick_top_visible_row, render_feed_row, render_sticky_date_bar,
+    resolve_sticky_date, FeedCardAction, FeedRow, StickyDateAction,
 };
 use crate::ui::lightbox::{render_lightbox, LightboxAction, LightboxState};
 use crate::ui::market_strip::render_market_strip;
@@ -132,6 +134,53 @@ fn merge_sorted_entries(target: &mut Vec<MessageEntry>, incoming: Vec<MessageEnt
     }
     if added {
         target.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.key.cmp(&b.key)));
+    }
+}
+
+/// 追踪每一帧实际 prepaint 绘制出的视口顶边可见行，解决 `ListAlignment::Bottom` 贴底或折叠当天时
+/// `ListState::logical_scroll_top()` 返回底部锚点而非视口最顶部真实可见行的问题。
+#[derive(Default)]
+struct VisibleTopTracker {
+    frame_rows: Vec<(usize, Bounds<Pixels>)>,
+    confirmed_epoch: u64,
+    confirmed_logical_top: ListOffset,
+    confirmed_top_ix: Option<usize>,
+}
+
+impl VisibleTopTracker {
+    fn begin_frame(&mut self) {
+        self.frame_rows.clear();
+    }
+
+    fn record_row(&mut self, ix: usize, bounds: Bounds<Pixels>) {
+        if let Some(existing) = self.frame_rows.iter_mut().find(|(i, _)| *i == ix) {
+            existing.1 = bounds;
+        } else {
+            self.frame_rows.push((ix, bounds));
+        }
+    }
+
+    fn finish_frame(
+        &mut self,
+        vp_top: Pixels,
+        vp_bottom: Pixels,
+        epoch: u64,
+        logical_top: ListOffset,
+    ) -> Option<usize> {
+        let top_ix = pick_top_visible_row(&self.frame_rows, vp_top, vp_bottom)?;
+        self.confirmed_epoch = epoch;
+        self.confirmed_logical_top = logical_top;
+        self.confirmed_top_ix = Some(top_ix);
+        Some(top_ix)
+    }
+
+    fn effective_top_ix(&self, epoch: u64, logical_top: ListOffset) -> usize {
+        if self.confirmed_epoch == epoch && self.confirmed_logical_top == logical_top {
+            if let Some(ix) = self.confirmed_top_ix {
+                return ix;
+            }
+        }
+        logical_top.item_ix
     }
 }
 
@@ -245,10 +294,12 @@ pub struct DitingApp {
 
     // 动态流派生缓存与虚拟列表状态
     rows: Vec<FeedRow>,
+    rows_epoch: u64,
     user_counts: HashMap<String, usize>,
     total_visible: usize,
     list_state: ListState,
     scrollbar_handle: FeedScrollbarHandle,
+    visible_top: Rc<RefCell<VisibleTopTracker>>,
     stock_dict: IncrementalStockDict,
 
     // 交互态
@@ -479,10 +530,12 @@ impl DitingApp {
             kind_off,
             group_fold,
             rows: Vec::new(),
+            rows_epoch: 0,
             user_counts: HashMap::new(),
             total_visible: 0,
             list_state,
             scrollbar_handle,
+            visible_top: Rc::new(RefCell::new(VisibleTopTracker::default())),
             stock_dict,
             toggled_keys: HashSet::new(),
             new_keys: HashSet::new(),
@@ -1270,6 +1323,7 @@ impl DitingApp {
         }
 
         self.rows = rows;
+        self.rows_epoch = self.rows_epoch.wrapping_add(1);
         let new_len = self.rows.len();
         self.scrollbar_handle.set_row_count(new_len);
         self.list_state.reset(new_len);
@@ -3252,7 +3306,9 @@ impl Render for DitingApp {
         );
 
         // 虚拟滚动动态流
+        self.visible_top.borrow_mut().begin_frame();
         let e_feed = entity.clone();
+        let tracker_row = self.visible_top.clone();
         let feed_area: AnyElement = if self.rows.is_empty() {
             div()
                 .flex_1()
@@ -3281,10 +3337,11 @@ impl Render for DitingApp {
                 let kw = e_feed.read(cx).search_query.clone();
                 let e_img = e_feed.clone();
                 let e_act = e_feed.clone();
+                let tr = tracker_row.clone();
 
                 let view_ref = e_feed.read(cx);
                 let weak = e_img.downgrade();
-                render_feed_row(
+                let row_el = render_feed_row(
                     &row,
                     dense,
                     zoom_pct,
@@ -3297,7 +3354,23 @@ impl Render for DitingApp {
                     move |action, _w, cx| {
                         e_act.update(cx, |this, cx| this.handle_feed_action(action, cx));
                     },
-                )
+                );
+
+                div()
+                    .relative()
+                    .w_full()
+                    .child(row_el)
+                    .child(
+                        canvas(
+                            move |bounds, _w, _cx| {
+                                tr.borrow_mut().record_row(ix, bounds);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .into_any_element()
             })
             .flex_1()
             .w_full()
@@ -3360,10 +3433,12 @@ impl Render for DitingApp {
             })
             .child(match self.prefs.view {
                 AppView::Feed => {
-                    let sticky_info = resolve_sticky_date(
-                        &self.rows,
-                        self.list_state.logical_scroll_top().item_ix,
-                    );
+                    let logical_top = self.list_state.logical_scroll_top();
+                    let effective_top_ix = self
+                        .visible_top
+                        .borrow()
+                        .effective_top_ix(self.rows_epoch, logical_top);
+                    let sticky_info = resolve_sticky_date(&self.rows, effective_top_ix);
                     let is_single_history =
                         matches!(self.date_filter, Some(DateFilter::Single(_)));
                     let show_sticky_bar = !is_single_history && sticky_info.is_some();
@@ -3585,6 +3660,49 @@ impl Render for DitingApp {
                                         .w_full()
                                         .min_h_0()
                                         .child(feed_area)
+                                        .when(!self.rows.is_empty(), |el| {
+                                            let tracker_obs = self.visible_top.clone();
+                                            let list_obs = self.list_state.clone();
+                                            let e_obs = entity.clone();
+                                            let rendered_sticky = sticky_info.clone();
+                                            let obs_epoch = self.rows_epoch;
+                                            el.child(
+                                                canvas(
+                                                    move |_bounds, window, cx| {
+                                                        let vp = list_obs.viewport_bounds();
+                                                        let post_logical =
+                                                            list_obs.logical_scroll_top();
+                                                        let Some(actual_top_ix) =
+                                                            tracker_obs.borrow_mut().finish_frame(
+                                                                vp.top(),
+                                                                vp.bottom(),
+                                                                obs_epoch,
+                                                                post_logical,
+                                                            )
+                                                        else {
+                                                            return;
+                                                        };
+                                                        let actual_sticky = resolve_sticky_date(
+                                                            &e_obs.read(cx).rows,
+                                                            actual_top_ix,
+                                                        );
+                                                        if actual_sticky != rendered_sticky {
+                                                            let e_next = e_obs.clone();
+                                                            window.on_next_frame(
+                                                                move |_window, cx| {
+                                                                    e_next.update(cx, |_, cx| {
+                                                                        cx.notify()
+                                                                    });
+                                                                },
+                                                            );
+                                                        }
+                                                    },
+                                                    |_, _, _, _| {},
+                                                )
+                                                .absolute()
+                                                .size_0(),
+                                            )
+                                        })
                                         .when(!self.rows.is_empty(), |el| {
                                             el.child(
                                                 Scrollbar::vertical(&self.scrollbar_handle)

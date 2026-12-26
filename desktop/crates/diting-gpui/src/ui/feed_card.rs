@@ -116,6 +116,34 @@ pub fn date_start_row_index(rows: &[FeedRow], target_date: &str) -> Option<usize
     }
 }
 
+/// 根据本帧实际 prepaint 渲染出的可见行几何边界，选出真正位于视口最顶边的行下标。
+///
+/// 解决 `ListAlignment::Bottom` 贴底或折叠当天时 `ListState::logical_scroll_top()` 退化为底部锚点
+/// 而非视口顶边实际可见行的问题。忽略仅露出不足 6px 边缝的残留行与视口外焦点行。
+pub fn pick_top_visible_row(
+    row_bounds: &[(usize, Bounds<Pixels>)],
+    vp_top: Pixels,
+    vp_bottom: Pixels,
+) -> Option<usize> {
+    if row_bounds.is_empty() {
+        return None;
+    }
+    let min_visible_margin = px(6.0);
+    row_bounds
+        .iter()
+        .filter(|(_, b)| b.bottom() > vp_top + min_visible_margin && b.top() < vp_bottom)
+        .map(|(ix, _)| *ix)
+        .min()
+        .or_else(|| {
+            row_bounds
+                .iter()
+                .filter(|(_, b)| b.bottom() > vp_top && b.top() < vp_bottom)
+                .map(|(ix, _)| *ix)
+                .min()
+        })
+        .or_else(|| row_bounds.iter().map(|(ix, _)| *ix).min())
+}
+
 /// 渲染动态流顶部固定常驻的当前日期条（宣纸轻浮风：左侧日期可切换折叠/展开，右侧明确提供「↑ 当天开始」与「折叠/展开」按钮）。
 #[allow(clippy::too_many_arguments)]
 pub fn render_sticky_date_bar(
@@ -1434,10 +1462,12 @@ fn render_compact_row_a(
 #[cfg(test)]
 mod tests {
     use super::{
-        date_start_row_index, has_expandable_details, kind_short, resolve_sticky_date,
-        truncate_chars, FeedRow, StickyDateInfo, SUMMARY_BODY_CHARS, SUMMARY_QUOTE_CHARS,
+        date_start_row_index, has_expandable_details, kind_short, pick_top_visible_row,
+        resolve_sticky_date, truncate_chars, FeedRow, StickyDateInfo, SUMMARY_BODY_CHARS,
+        SUMMARY_QUOTE_CHARS,
     };
     use diting_core::models::MessageEntry;
+    use gpui_kit::{point, px, size, Bounds};
 
     fn sample_item(key: &str, time: &str) -> FeedRow {
         FeedRow::Item {
@@ -1584,5 +1614,35 @@ mod tests {
         // 展开态精准落在当天第一条卡片顶部（DateHeader 下一行）
         assert_eq!(date_start_row_index(&rows, "2026-12-26"), Some(3));
         assert_eq!(date_start_row_index(&rows, "2026-12-27"), None);
+    }
+
+    #[test]
+    fn test_pick_top_visible_row_tracks_actual_viewport_top() {
+        let mk = |y: f32, h: f32| Bounds {
+            origin: point(px(0.0), px(y)),
+            size: size(px(800.0), px(h)),
+        };
+
+        // 视口 [100, 700]：顶部是昨天的卡片（row 10..13），底部是折叠后的今天（row 14）
+        let visible = vec![
+            (4, mk(-200.0, 120.0)),  // 视口外焦点行，应被忽略
+            (10, mk(20.0, 83.0)),    // 底部仅露出 3px（103 <= 106），应跳过
+            (11, mk(103.0, 140.0)),  // 实际视口顶边主卡片
+            (12, mk(243.0, 140.0)),
+            (14, mk(620.0, 32.0)),   // 底部折叠的今天标题行
+        ];
+        assert_eq!(pick_top_visible_row(&visible, px(100.0), px(700.0)), Some(11));
+
+        // 若顶卡片露出超过 6px（如露出 25px），则归属该卡片
+        let partial_top = vec![
+            (10, mk(20.0, 105.0)),   // 底部在 125 > 106，明确可见
+            (11, mk(125.0, 140.0)),
+        ];
+        assert_eq!(
+            pick_top_visible_row(&partial_top, px(100.0), px(700.0)),
+            Some(10)
+        );
+
+        assert_eq!(pick_top_visible_row(&[], px(100.0), px(700.0)), None);
     }
 }
