@@ -4,7 +4,7 @@
 //! 1. `--mock` 离线演示模式：使用 `%TEMP%\diting-mock-<pid>`，绝不触碰真实数据目录
 //! 2. 命令行参数 `--data-dir <PATH>`
 //! 3. 环境变量 `DITING_DATA_DIR`
-//! 4. 仅开发期（debug）：若 exe 同级无 `config.json`/`messages.db`，向上最多 4 层查找含 `monitor.py` 与真实数据的仓库根目录
+//! 4. 仅开发期（debug）：若 exe 同级无 `config.json`/`messages.db`，向上最多 4 层查找含 `desktop/Cargo.toml` 与真实数据的仓库根目录
 //! 5. 默认便携模式（Release）：可执行文件同级目录
 
 use std::path::{Path, PathBuf};
@@ -107,7 +107,7 @@ impl DataPaths {
             .or(opts.cwd)
             .ok_or_else(|| AppError::Internal("无法确定可执行文件目录".into()))?;
 
-        // 开发期便利兜底：debug 构建产物在 desktop/src-tauri/target/debug/，
+        // 开发期便利兜底：debug 构建产物在 desktop/target/debug/，
         // 若同级无数据文件则向上最多追溯 4 层定位仓库根目录。
         if opts.allow_dev_repo_fallback && !has_data_files(&exe_dir) {
             if let Some(repo_root) = find_dev_repo_root(&exe_dir, 4) {
@@ -220,7 +220,7 @@ fn find_dev_repo_root(start: &Path, max_depth: usize) -> Option<PathBuf> {
     let mut cur = start;
     for _ in 0..max_depth {
         let parent = cur.parent()?;
-        if parent.join("monitor.py").is_file() && has_data_files(parent) {
+        if parent.join("desktop").join("Cargo.toml").is_file() && has_data_files(parent) {
             return Some(parent.to_path_buf());
         }
         cur = parent;
@@ -303,10 +303,10 @@ mod tests {
     #[test]
     fn dev_fallback_finds_repo_root_within_four_ancestors() {
         let root = unique_tmp_dir("dev-fallback");
-        std::fs::write(root.join("monitor.py"), "# stub").unwrap();
-        std::fs::write(root.join("messages.db"), "").unwrap();
-        let exe_dir = root.join("desktop").join("src-tauri").join("target").join("debug");
+        let exe_dir = root.join("desktop").join("target").join("debug");
         std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::write(root.join("desktop").join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(root.join("messages.db"), "").unwrap();
 
         let dev_paths = DataPaths::resolve_with(PathResolveOptions {
             mock: false,
