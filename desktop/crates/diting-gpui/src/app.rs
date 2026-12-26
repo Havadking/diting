@@ -247,7 +247,7 @@ pub struct DitingApp {
     stock_dict: IncrementalStockDict,
 
     // 交互态
-    expanded_keys: HashSet<String>,
+    toggled_keys: HashSet<String>,
     new_keys: HashSet<String>,
     focused_key: Option<String>,
     tray_unread: u32,
@@ -476,7 +476,7 @@ impl DitingApp {
             list_state,
             scrollbar_handle,
             stock_dict,
-            expanded_keys: HashSet::new(),
+            toggled_keys: HashSet::new(),
             new_keys: HashSet::new(),
             focused_key: None,
             tray_unread: 0,
@@ -923,7 +923,12 @@ impl DitingApp {
                 self.merge_entries(vec![entry], false);
             }
         }
-        self.expanded_keys.insert(payload.key.clone());
+        // 通知直达定位时，确保目标动态必然处于展开态（兼容全局展开/摘要异或语义）
+        if self.prefs.default_expanded {
+            self.toggled_keys.remove(&payload.key);
+        } else {
+            self.toggled_keys.insert(payload.key.clone());
+        }
         self.focused_key = Some(payload.key.clone());
         self.rebuild_rows();
 
@@ -1204,7 +1209,7 @@ impl DitingApp {
             if !collapsed {
                 for entry in entries {
                     let expanded = self.prefs.default_expanded
-                        || self.expanded_keys.contains(&entry.key);
+                        ^ self.toggled_keys.contains(&entry.key);
                     rows.push(FeedRow::Item {
                         entry: entry.clone(),
                         user_color: user_color_map
@@ -1629,11 +1634,14 @@ impl DitingApp {
             TopBarAction::ToggleSound => self.toggle_sound(cx),
             TopBarAction::ToggleDense => {
                 self.prefs.dense = !self.prefs.dense;
+                self.toggled_keys.clear();
                 self.persist_prefs();
+                self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
             TopBarAction::ToggleDefaultExpanded => {
                 self.prefs.default_expanded = !self.prefs.default_expanded;
+                self.toggled_keys.clear();
                 self.persist_prefs();
                 self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
@@ -1723,8 +1731,8 @@ impl DitingApp {
                 cx.notify();
             }
             FeedCardAction::ToggleExpand(k) => {
-                if !self.expanded_keys.remove(&k) {
-                    self.expanded_keys.insert(k);
+                if !self.toggled_keys.remove(&k) {
+                    self.toggled_keys.insert(k);
                 }
                 self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
@@ -3273,7 +3281,11 @@ impl Render for DitingApp {
                             .h_full()
                             .min_w_0()
                             .rounded(px(10.0))
-                            .bg(palette.bg)
+                            .bg(if self.prefs.dense {
+                                palette.card
+                            } else {
+                                palette.bg
+                            })
                             .border_1()
                             .border_color(palette.line)
                             .shadow_xs()

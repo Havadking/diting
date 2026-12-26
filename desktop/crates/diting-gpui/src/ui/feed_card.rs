@@ -1,21 +1,24 @@
-//! 动态流卡片、日期分组头与未读断点线。
+//! 动态流卡片（方案 A · 浮墨分栏）、电报紧凑扫盘流、日期分组头与未读断点线。
 //!
-//! 正文与引用块使用 `gpui_component::text::TextView::markdown`，原生支持：
-//! - 鼠标拖选划词 + Ctrl+C 复制
-//! - 股票代码/名称高亮与点击跳转东方财富行情页
-//! - 搜索关键词高亮
+//! 视图与层级双维度：
+//! - **标准模式 (`dense = false`)**：左侧柔和单字色徽锚点 + 悬浮白卡，Hover 浮现复制/原文操作。
+//! - **紧凑模式 (`dense = true`)**：去独立卡片外框的单行电报扫盘流（定宽对齐 + 股市红单行高亮），
+//!   点击任意行可在原地展开完整阅读抽屉。
+//! - **摘要 / 全文 (`expanded`)**：综合控制正文截断（92 字阈值）、引用块（单行微引文条 ↔ 完整对话块）、
+//!   原帖上下文与配图尺寸（34×24 微图 ↔ 124×82 图集），并支持单条独立异或覆写。
 
 use std::path::PathBuf;
 
 use diting_core::models::MessageEntry;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::theme::{body_font_px, ui_scale, DitingPalette};
-use crate::utils::content::{format_time_hm, split_ctx, today_str, weekday_of};
-use crate::utils::stock::IncrementalStockDict;
+use crate::theme::{body_font_px, parse_hex_color, ui_scale, DitingPalette};
+use crate::utils::content::{format_time_hm, split_ctx, today_str, user_initial, weekday_of};
+use crate::utils::stock::{collapse_whitespace_single_line, IncrementalStockDict};
 
 /// 动态流虚拟列表行模型（日期头 / 未读断点线 / 动态卡片 / 加载更多尾行）。
 #[derive(Debug, Clone)]
@@ -51,7 +54,8 @@ pub enum FeedCardAction {
     LoadOlder,
 }
 
-const COLLAPSE_CHARS: usize = 240;
+const SUMMARY_BODY_CHARS: usize = 92;
+const SUMMARY_QUOTE_CHARS: usize = 40;
 
 fn truncate_chars(s: &str, max_chars: usize) -> (String, bool) {
     let mut iter = s.chars();
@@ -63,6 +67,40 @@ fn truncate_chars(s: &str, max_chars: usize) -> (String, bool) {
     }
 }
 
+/// 判断条目在标准摘要态下是否存在被折叠的内容（超长正文 / 较长引用 / 配图）。
+fn has_expandable_details(body_chars: usize, quote_chars: usize, img_count: usize) -> bool {
+    body_chars > SUMMARY_BODY_CHARS || quote_chars > SUMMARY_QUOTE_CHARS || img_count > 0
+}
+
+fn kind_short(kind: &str) -> &'static str {
+    match kind {
+        "发帖" | "推文" => "帖",
+        "评论" => "评",
+        "转发" | "转推" => "转",
+        "追加" => "追",
+        _ => "动",
+    }
+}
+
+fn icon_svg(icon: IconName, sz: Pixels, color: Hsla) -> Svg {
+    svg()
+        .path(icon.path())
+        .flex_shrink_0()
+        .size(sz)
+        .text_color(color)
+}
+
+fn merge_all_images(entry: &MessageEntry) -> Vec<String> {
+    let mut all: Vec<String> = entry.images.clone();
+    for u in &entry.quote_images {
+        if !all.contains(u) {
+            all.push(u.clone());
+        }
+    }
+    all
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn render_feed_row(
     row: &FeedRow,
     dense: bool,
@@ -95,8 +133,8 @@ pub fn render_feed_row(
                 .id(SharedString::from(format!("date-hdr-{date}")))
                 .w_full()
                 .px_4()
-                .pt_3()
-                .pb_1p5()
+                .pt(if dense { px(8.0) } else { px(12.0) })
+                .pb(if dense { px(4.0) } else { px(6.0) })
                 .items_center()
                 .gap_2()
                 .cursor_pointer()
@@ -130,13 +168,13 @@ pub fn render_feed_row(
         FeedRow::UnreadDivider { time_label } => h_flex()
             .w_full()
             .px_4()
-            .py_2()
+            .py(if dense { px(5.0) } else { px(8.0) })
             .items_center()
             .gap_2()
-            .child(div().flex_1().h(px(1.0)).bg(p.accent.opacity(0.45)))
+            .child(div().flex_1().h(px(1.0)).bg(p.accent.opacity(0.35)))
             .child(
                 div()
-                    .px_2()
+                    .px_2p5()
                     .py_0p5()
                     .rounded_full()
                     .bg(p.accent_soft)
@@ -148,7 +186,7 @@ pub fn render_feed_row(
                         format!("上次看到这里 · {time_label}")
                     }),
             )
-            .child(div().flex_1().h(px(1.0)).bg(p.accent.opacity(0.45)))
+            .child(div().flex_1().h(px(1.0)).bg(p.accent.opacity(0.35)))
             .into_any_element(),
 
         FeedRow::LoadMore { busy, has_more } => {
@@ -194,33 +232,151 @@ pub fn render_feed_row(
             is_new,
             is_focused,
             expanded,
-        } => render_item_card(
-            entry,
-            user_color.as_deref(),
-            *is_new,
-            *is_focused,
-            *expanded,
-            dense,
-            zoom_pct,
-            ui_font_size,
-            body_font_size,
-            keyword,
-            stock_dict,
-            resolve_image,
-            p,
-            on_action,
-        ),
+        } => {
+            if dense {
+                render_compact_row_a(
+                    entry,
+                    user_color.as_deref(),
+                    *is_new,
+                    *is_focused,
+                    *expanded,
+                    zoom_pct,
+                    ui_font_size,
+                    body_font_size,
+                    keyword,
+                    stock_dict,
+                    resolve_image,
+                    p,
+                    on_action,
+                )
+            } else {
+                render_standard_card_a(
+                    entry,
+                    user_color.as_deref(),
+                    *is_new,
+                    *is_focused,
+                    *expanded,
+                    zoom_pct,
+                    ui_font_size,
+                    body_font_size,
+                    keyword,
+                    stock_dict,
+                    resolve_image,
+                    p,
+                    on_action,
+                )
+            }
+        }
     }
 }
 
+/// 渲染配图条：摘要态为 34×24 紧凑微缩略图，展开态为 124×82 大图画廊。
 #[allow(clippy::too_many_arguments)]
-fn render_item_card(
+fn render_image_strip(
+    entry_key: &str,
+    all_imgs: &[String],
+    expanded: bool,
+    scale: f32,
+    sub_px: Pixels,
+    resolve_image: &impl Fn(&str) -> Option<PathBuf>,
+    p: &DitingPalette,
+    on_action: impl Fn(FeedCardAction, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    if expanded {
+        let thumb_w = px(124.0 * scale);
+        let thumb_h = px(82.0 * scale);
+        let mut strip = h_flex().w_full().mt_1p5().gap_2().flex_wrap();
+        for (idx, url) in all_imgs.iter().enumerate() {
+            let local = resolve_image(url);
+            let urls_clone = all_imgs.to_vec();
+            let on_img = on_action.clone();
+            let thumb = div()
+                .id(SharedString::from(format!("img-full-{entry_key}-{idx}")))
+                .w(thumb_w)
+                .h(thumb_h)
+                .rounded(px(7.0))
+                .overflow_hidden()
+                .border_1()
+                .border_color(p.line)
+                .bg(p.card_subtle)
+                .cursor_pointer()
+                .hover(|s| s.border_color(p.accent))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(move |_, w, cx| {
+                    cx.stop_propagation();
+                    on_img(FeedCardAction::OpenLightbox(urls_clone.clone(), idx), w, cx);
+                })
+                .child(if let Some(path) = local {
+                    img(path)
+                        .w(thumb_w)
+                        .h(thumb_h)
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else {
+                    icon_svg(IconName::Image, px(16.0), p.ink_3).into_any_element()
+                });
+            strip = strip.child(thumb);
+        }
+        strip.into_any_element()
+    } else {
+        let thumb_w = px(34.0 * scale);
+        let thumb_h = px(24.0 * scale);
+        let mut strip = h_flex().w_full().mt_1().gap_1p5().items_center().flex_wrap();
+        for (idx, url) in all_imgs.iter().take(4).enumerate() {
+            let local = resolve_image(url);
+            let urls_clone = all_imgs.to_vec();
+            let on_img = on_action.clone();
+            let thumb = div()
+                .id(SharedString::from(format!("img-mini-{entry_key}-{idx}")))
+                .w(thumb_w)
+                .h(thumb_h)
+                .rounded(px(4.0))
+                .overflow_hidden()
+                .border_1()
+                .border_color(p.line)
+                .bg(p.card_subtle)
+                .cursor_pointer()
+                .hover(|s| s.border_color(p.accent))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(move |_, w, cx| {
+                    cx.stop_propagation();
+                    on_img(FeedCardAction::OpenLightbox(urls_clone.clone(), idx), w, cx);
+                })
+                .child(if let Some(path) = local {
+                    img(path)
+                        .w(thumb_w)
+                        .h(thumb_h)
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else {
+                    icon_svg(IconName::Image, px(11.0), p.ink_3).into_any_element()
+                });
+            strip = strip.child(thumb);
+        }
+        strip
+            .child(
+                div()
+                    .ml_0p5()
+                    .text_size(sub_px)
+                    .text_color(p.ink_3)
+                    .child(format!("{} 张配图", all_imgs.len())),
+            )
+            .into_any_element()
+    }
+}
+
+/// 方案 A · 标准模式浮墨卡片（柔和单字色徽锚点 + 轻悬浮白卡 + Hover 浮现操作）。
+#[allow(clippy::too_many_arguments)]
+fn render_standard_card_a(
     entry: &MessageEntry,
     user_color: Option<&str>,
     is_new: bool,
     is_focused: bool,
     expanded: bool,
-    dense: bool,
     zoom_pct: u16,
     ui_font_size: u16,
     body_font_size: u16,
@@ -234,22 +390,30 @@ fn render_item_card(
     let u_scale = ui_scale(zoom_pct, ui_font_size);
     let body_raw = body_font_px(zoom_pct, body_font_size);
     let body_px = px(body_raw);
-    let quote_px = px((body_raw - 1.5).max(11.0));
+    let quote_px = px((body_raw - 1.0).max(11.5));
     let author_px = px(14.0 * u_scale);
     let sub_px = px(12.0 * u_scale);
-    let (k_fg, k_bg) = p.kind_colors(&entry.kind);
-    let accent_color = user_color
-        .and_then(crate::theme::parse_hex_color)
-        .unwrap_or(p.accent);
+    let icon_sz = px((12.0 * u_scale).clamp(11.0, 16.0));
+    let avatar_sz = px((30.0 * u_scale.clamp(0.88, 1.25)).round());
+
+    let (k_fg, _) = p.kind_colors(&entry.kind);
+    let accent_color = user_color.and_then(parse_hex_color).unwrap_or(p.accent);
+    let avatar_bg = accent_color.opacity(if p.is_dark { 0.20 } else { 0.13 });
 
     let split = split_ctx(&entry.content);
-    let (display_body, is_long) = if expanded {
-        (split.body.clone(), split.body.chars().count() > COLLAPSE_CHARS)
-    } else {
-        truncate_chars(&split.body, COLLAPSE_CHARS)
-    };
+    let body_chars = split.body.chars().count();
+    let quote_chars = entry.quote_text.chars().count();
+    let all_imgs = merge_all_images(entry);
+    let is_long_body = body_chars > SUMMARY_BODY_CHARS;
+    let can_toggle = has_expandable_details(body_chars, quote_chars, all_imgs.len());
 
+    let display_body = if expanded || !is_long_body {
+        split.body.clone()
+    } else {
+        truncate_chars(&split.body, SUMMARY_BODY_CHARS).0
+    };
     let body_md = stock_dict.to_rich_markdown(&display_body, keyword);
+
     let card_bg = if is_focused {
         p.sel
     } else if is_new {
@@ -257,7 +421,15 @@ fn render_item_card(
     } else {
         p.card
     };
+    let card_border = if is_focused {
+        p.accent
+    } else if is_new {
+        p.new_border
+    } else {
+        p.line
+    };
 
+    let card_group = SharedString::from(format!("card-a-{}", entry.key));
     let key_for_expand = entry.key.clone();
     let on_expand = on_action.clone();
     let copy_text = entry.content.clone();
@@ -265,10 +437,52 @@ fn render_item_card(
     let link = entry.link.clone();
     let on_link = on_action.clone();
 
-    let pad_y = px((if dense { 8.0 } else { 12.0 }) * scale);
-    let pad_x = px((if dense { 12.0 } else { 14.0 }) * scale);
+    // 卡片头部：作者（主墨色）+ 类型纯语义色字 + 轻标的；右侧 Hover 浮现复制/原文 + 等宽时间
+    let hover_actions = h_flex()
+        .gap_0p5()
+        .items_center()
+        .opacity(0.0)
+        .group_hover(card_group.clone(), |s| s.opacity(1.0))
+        .child(
+            h_flex()
+                .id(SharedString::from(format!("copy-{}", entry.key)))
+                .gap_1()
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(5.0))
+                .items_center()
+                .text_size(sub_px)
+                .text_color(p.ink_3)
+                .cursor_pointer()
+                .hover(|s| s.bg(p.hover).text_color(p.ink))
+                .on_click(move |_, w, cx| {
+                    on_copy(FeedCardAction::CopyText(copy_text.clone()), w, cx);
+                })
+                .child(icon_svg(IconName::Copy, icon_sz, p.ink_3))
+                .child("复制"),
+        )
+        .when(!link.is_empty(), |el| {
+            let l = link.clone();
+            el.child(
+                h_flex()
+                    .id(SharedString::from(format!("link-{}", entry.key)))
+                    .gap_1()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(5.0))
+                    .items_center()
+                    .text_size(sub_px)
+                    .text_color(p.ink_3)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.hover).text_color(p.accent))
+                    .on_click(move |_, w, cx| {
+                        on_link(FeedCardAction::OpenLink(l.clone()), w, cx);
+                    })
+                    .child(icon_svg(IconName::ArrowUpRight, icon_sz, p.ink_3))
+                    .child("原文"),
+            )
+        });
 
-    // 卡片头部：用户昵称 + 类型徽章 + 股吧标的 + 时间 + 快捷操作
     let header = h_flex()
         .w_full()
         .items_center()
@@ -277,76 +491,38 @@ fn render_item_card(
         .child(
             h_flex()
                 .gap_2()
-                .items_center()
+                .items_baseline()
+                .min_w_0()
                 .overflow_x_hidden()
                 .child(
                     div()
                         .text_size(author_px)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(accent_color)
+                        .text_color(p.ink)
                         .child(entry.name.clone()),
                 )
                 .child(
                     div()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .bg(k_bg)
                         .text_size(sub_px)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(k_fg)
                         .child(entry.kind.clone()),
                 )
                 .when(!entry.bar.is_empty() && entry.bar != "—", |el| {
                     el.child(
                         div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(p.hover)
                             .text_size(sub_px)
-                            .text_color(p.ink_2)
+                            .text_color(p.ink_3)
                             .child(entry.bar.clone()),
                     )
                 }),
         )
         .child(
             h_flex()
-                .gap_2()
+                .gap_1p5()
                 .items_center()
                 .flex_shrink_0()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("copy-{}", entry.key)))
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .text_size(sub_px)
-                        .text_color(p.ink_3)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(p.hover).text_color(p.ink))
-                        .on_click(move |_, w, cx| {
-                            on_copy(FeedCardAction::CopyText(copy_text.clone()), w, cx);
-                        })
-                        .child("复制"),
-                )
-                .when(!link.is_empty(), |el| {
-                    let l = link.clone();
-                    el.child(
-                        div()
-                            .id(SharedString::from(format!("link-{}", entry.key)))
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .text_size(sub_px)
-                            .text_color(p.ink_3)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(p.hover).text_color(p.accent))
-                            .on_click(move |_, w, cx| {
-                                on_link(FeedCardAction::OpenLink(l.clone()), w, cx);
-                            })
-                            .child("原文 ↗"),
-                    )
-                })
+                .child(hover_actions)
                 .child(
                     div()
                         .font_family("JetBrains Mono")
@@ -356,62 +532,63 @@ fn render_item_card(
                 ),
         );
 
-    let mut card_body = v_flex()
+    let mut main_col = v_flex()
         .flex_1()
         .min_w_0()
         .overflow_x_hidden()
-        .px(pad_x)
-        .py(pad_y)
-        .gap_1p5()
+        .gap(px(5.0 * scale))
         .child(header);
 
-    // 上下文行（如：评论《标题》 / 转发自 xxx），标题同步走股票红字高亮
-    if let Some(ctx) = split.ctx {
-        let title_md = if ctx.title.is_empty() {
-            String::new()
-        } else {
-            stock_dict.to_rich_markdown(&format!("《{}》", ctx.title), keyword)
-        };
-        card_body = card_body.child(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .gap_1p5()
-                .items_baseline()
-                .text_size(sub_px)
-                .text_color(p.ink_3)
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(ctx.label),
-                )
-                .when(!title_md.is_empty(), |el| {
-                    el.child(
+    // 上下文行（如：评论《标题》 / 转发自 xxx），摘要态折叠不抢戏，全文态完整展示
+    if expanded {
+        if let Some(ctx) = split.ctx {
+            let title_md = if ctx.title.is_empty() {
+                String::new()
+            } else {
+                stock_dict.to_rich_markdown(&format!("《{}》", ctx.title), keyword)
+            };
+            main_col = main_col.child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_1p5()
+                    .items_baseline()
+                    .text_size(sub_px)
+                    .text_color(p.ink_3)
+                    .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(quote_px)
-                            .text_color(p.ink_2)
-                            .child(
-                                TextView::markdown(
-                                    SharedString::from(format!("ctx-{}", entry.key)),
-                                    title_md,
-                                )
-                                .selectable(true),
-                            ),
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(ctx.label),
                     )
-                }),
-        );
+                    .when(!title_md.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(sub_px)
+                                .text_color(p.ink_2)
+                                .child(
+                                    TextView::markdown(
+                                        SharedString::from(format!("ctx-{}", entry.key)),
+                                        title_md,
+                                    )
+                                    .selectable(true),
+                                ),
+                        )
+                    }),
+            );
+        }
     }
 
-    // 主正文（支持划词复制 + 股票高亮链接 + 搜索词高亮）
+    // 主正文（支持划词复制 + 股票红字跳转 + 搜索词高亮）
     if !body_md.is_empty() {
-        card_body = card_body.child(
+        main_col = main_col.child(
             div()
                 .w_full()
                 .min_w_0()
                 .text_size(body_px)
+                .line_height(relative(1.62))
                 .text_color(p.ink)
                 .child(
                     TextView::markdown(
@@ -423,123 +600,591 @@ fn render_item_card(
         );
     }
 
-    // 长文展开 / 收起按钮
-    if is_long {
-        card_body = card_body.child(
-            div()
-                .id(SharedString::from(format!("exp-{}", entry.key)))
-                .text_size(sub_px)
-                .text_color(p.accent)
-                .cursor_pointer()
-                .on_click(move |_, w, cx| {
-                    on_expand(FeedCardAction::ToggleExpand(key_for_expand.clone()), w, cx);
-                })
-                .child(if expanded { "收起全文" } else { "展开全文" }),
-        );
-    }
-
-    // 被回复的评论引用块
+    // 引用块：摘要态压成单行可点击微引文条；全文态展开完整多行对话引用
     if !entry.quote_text.is_empty() {
-        let quote_md = stock_dict.to_rich_markdown(&entry.quote_text, keyword);
-        card_body = card_body.child(
-            v_flex()
-                .w_full()
-                .mt_1()
-                .pl_2p5()
-                .py_1()
-                .border_l_2()
-                .border_color(p.line_strong)
-                .bg(p.hover)
-                .rounded_r_sm()
-                .gap_0p5()
-                .when(!entry.quote_user.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .text_size(sub_px)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.ink_2)
-                            .child(format!("回复 @{}", entry.quote_user)),
-                    )
-                })
-                .child(
-                    div().text_size(quote_px).text_color(p.ink_2).child(
-                        TextView::markdown(
-                            SharedString::from(format!("quote-{}", entry.key)),
-                            quote_md,
+        if expanded {
+            let quote_md = stock_dict.to_rich_markdown(&entry.quote_text, keyword);
+            main_col = main_col.child(
+                v_flex()
+                    .w_full()
+                    .mt_0p5()
+                    .px_3()
+                    .py_2()
+                    .border_l_2()
+                    .border_color(p.line_strong)
+                    .bg(p.quote_bg)
+                    .rounded_r(px(7.0))
+                    .gap_0p5()
+                    .when(!entry.quote_user.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(sub_px)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.ink_3)
+                                .child(format!("回复 @{}", entry.quote_user)),
                         )
-                        .selectable(true),
+                    })
+                    .child(
+                        div()
+                            .text_size(quote_px)
+                            .line_height(relative(1.54))
+                            .text_color(p.ink_2)
+                            .child(
+                                TextView::markdown(
+                                    SharedString::from(format!("quote-{}", entry.key)),
+                                    quote_md,
+                                )
+                                .selectable(true),
+                            ),
                     ),
-                ),
+            );
+        } else {
+            let quote_one_line = collapse_whitespace_single_line(&entry.quote_text);
+            let q_key = entry.key.clone();
+            let on_q_expand = on_action.clone();
+            main_col = main_col.child(
+                h_flex()
+                    .id(SharedString::from(format!("qmini-{}", entry.key)))
+                    .w_full()
+                    .min_w_0()
+                    .px_2p5()
+                    .py(px(4.5))
+                    .gap_1p5()
+                    .items_center()
+                    .rounded(px(6.0))
+                    .bg(p.quote_bg)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.hover))
+                    .on_click(move |_, w, cx| {
+                        on_q_expand(FeedCardAction::ToggleExpand(q_key.clone()), w, cx);
+                    })
+                    .child(icon_svg(IconName::Reply, icon_sz, p.ink_3))
+                    .when(!entry.quote_user.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(sub_px)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.ink_2)
+                                .child(format!("@{}", entry.quote_user)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_x_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(sub_px)
+                            .text_color(p.ink_3)
+                            .child(quote_one_line),
+                    ),
+            );
+        }
+    }
+
+    // 配图缩略图条（摘要态 34×24 微图 / 展开态 124×82 画廊）
+    if !all_imgs.is_empty() {
+        main_col = main_col.child(render_image_strip(
+            &entry.key,
+            &all_imgs,
+            expanded,
+            scale,
+            sub_px,
+            resolve_image,
+            p,
+            on_action.clone(),
+        ));
+    }
+
+    // 展开 / 收起链接：仅当存在折叠内容时显示，避免短评论出现冗余按钮
+    if can_toggle {
+        let toggle_label = if expanded {
+            "收起".to_string()
+        } else if is_long_body {
+            format!("展开全文（{body_chars} 字）")
+        } else {
+            "展开详情".to_string()
+        };
+        main_col = main_col.child(
+            h_flex().mt_0p5().child(
+                div()
+                    .id(SharedString::from(format!("exp-{}", entry.key)))
+                    .px_1()
+                    .ml(px(-4.0))
+                    .rounded(px(4.0))
+                    .text_size(sub_px)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.accent)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.accent_soft))
+                    .on_click(move |_, w, cx| {
+                        on_expand(FeedCardAction::ToggleExpand(key_for_expand.clone()), w, cx);
+                    })
+                    .child(toggle_label),
+            ),
         );
     }
 
-    // 配图缩略图条（合并正文图与引用图）
-    let mut all_imgs: Vec<String> = entry.images.clone();
-    for u in &entry.quote_images {
-        if !all_imgs.contains(u) {
-            all_imgs.push(u.clone());
-        }
-    }
-    if !all_imgs.is_empty() {
-        let thumb_w = px(88.0 * scale);
-        let thumb_h = px(66.0 * scale);
-        let mut strip = h_flex().w_full().mt_1().gap_2().flex_wrap();
-        for (idx, url) in all_imgs.iter().enumerate() {
-            let local = resolve_image(url);
-            let urls_clone = all_imgs.clone();
-            let on_img = on_action.clone();
-            let thumb = div()
-                .id(SharedString::from(format!("img-{}-{idx}", entry.key)))
-                .w(thumb_w)
-                .h(thumb_h)
-                .rounded_md()
-                .overflow_hidden()
-                .border_1()
-                .border_color(p.line)
-                .bg(p.hover)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_click(move |_, w, cx| {
-                    on_img(FeedCardAction::OpenLightbox(urls_clone.clone(), idx), w, cx);
-                })
-                .child(if let Some(path) = local {
-                    img(path)
-                        .w(thumb_w)
-                        .h(thumb_h)
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_size(sub_px)
-                        .text_color(p.ink_3)
-                        .child("图")
-                        .into_any_element()
-                });
-            strip = strip.child(thumb);
-        }
-        card_body = card_body.child(strip);
-    }
+    // 左锚点单字色徽
+    let avatar = div()
+        .w(avatar_sz)
+        .h(avatar_sz)
+        .mt(px(1.0))
+        .flex_shrink_0()
+        .rounded(px(8.0))
+        .bg(avatar_bg)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px((13.0 * u_scale).clamp(11.0, 18.0)))
+        .font_weight(FontWeight::BOLD)
+        .text_color(accent_color)
+        .child(user_initial(&entry.name));
 
-    // 外层卡片：左侧 3.5px 专属彩色竖条 + 右侧内容区
+    let pad_y = px(13.0 * scale);
+    let pad_x = px(16.0 * scale);
+
     let card = h_flex()
+        .group(card_group)
         .w_full()
         .min_w_0()
-        .items_stretch()
-        .rounded_lg()
-        .overflow_hidden()
+        .items_start()
+        .gap(px(11.0 * scale))
+        .px(pad_x)
+        .py(pad_y)
+        .rounded(px(10.0))
         .bg(card_bg)
         .border_1()
-        .border_color(if is_focused { p.accent } else { p.line })
-        .child(div().w(px(3.5)).flex_shrink_0().bg(accent_color))
-        .child(card_body);
+        .border_color(card_border)
+        .shadow_xs()
+        .when(!is_focused && !is_new, |el| {
+            el.hover(|s| s.bg(p.card_hover).border_color(p.line_strong))
+        })
+        .child(avatar)
+        .child(main_col);
 
     div()
         .w_full()
         .min_w_0()
         .px_4()
-        .py(if dense { px(3.0) } else { px(5.0) })
+        .py(px(4.0))
         .child(card)
         .into_any_element()
+}
+
+/// 方案 A · 紧凑电报扫盘流（无独立卡片外框，单行定宽对齐 + 点击原地展开完整详情）。
+#[allow(clippy::too_many_arguments)]
+fn render_compact_row_a(
+    entry: &MessageEntry,
+    user_color: Option<&str>,
+    is_new: bool,
+    is_focused: bool,
+    expanded: bool,
+    zoom_pct: u16,
+    ui_font_size: u16,
+    body_font_size: u16,
+    keyword: &str,
+    stock_dict: &IncrementalStockDict,
+    resolve_image: &impl Fn(&str) -> Option<PathBuf>,
+    p: &DitingPalette,
+    on_action: impl Fn(FeedCardAction, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    let scale = zoom_pct.clamp(75, 150) as f32 / 100.0;
+    let u_scale = ui_scale(zoom_pct, ui_font_size);
+    let body_raw = body_font_px(zoom_pct, body_font_size);
+    let row_body_px = px((body_raw - 1.0).clamp(11.5, 20.0));
+    let detail_body_px = px((body_raw - 0.5).clamp(12.0, 22.0));
+    let quote_px = px((body_raw - 1.5).max(11.0));
+    let sub_px = px((12.0 * u_scale).clamp(10.5, 16.0));
+    let mini_px = px((11.0 * u_scale).clamp(10.0, 15.0));
+    let icon_sz = px((12.0 * u_scale).clamp(10.5, 15.0));
+
+    let (k_fg, k_bg) = p.kind_colors(&entry.kind);
+    let accent_color = user_color.and_then(parse_hex_color).unwrap_or(p.accent);
+    let split = split_ctx(&entry.content);
+    let all_imgs = merge_all_images(entry);
+
+    let time_col_w = px((44.0 * u_scale).round());
+    let author_col_w = px((112.0 * u_scale).round());
+    let kind_col_w = px((20.0 * u_scale).round());
+    let detail_indent_l = px((16.0 + 44.0 * u_scale + 9.0 + 112.0 * u_scale + 9.0 + 20.0 * u_scale + 9.0).round());
+
+    let row_bg = if is_focused {
+        p.sel
+    } else if expanded {
+        p.card_subtle
+    } else if is_new {
+        p.new_glow
+    } else {
+        p.card
+    };
+
+    // 构造单行摘要内容：展开态不重复正文，仅柔显原帖上下文；收起态展示股市红高亮单行摘要 + 尾部微引文
+    let snippet_el: AnyElement = if expanded {
+        let ctx_line = match &split.ctx {
+            Some(ctx) if !ctx.title.is_empty() => format!("{}《{}》", ctx.label, ctx.title),
+            Some(ctx) => ctx.label.clone(),
+            None => String::new(),
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(sub_px)
+            .text_color(p.ink_3)
+            .child(ctx_line)
+            .into_any_element()
+    } else {
+        let (mut text, mut runs) =
+            stock_dict.to_inline_styled_runs(&split.body, keyword, p.stock_red, p.warn_soft);
+        if !entry.quote_text.is_empty() {
+            let q_clean = collapse_whitespace_single_line(&entry.quote_text);
+            let suffix = if entry.quote_user.is_empty() {
+                format!("  ↩ {q_clean}")
+            } else {
+                format!("  ↩ @{}: {q_clean}", entry.quote_user)
+            };
+            let s_start = text.len();
+            text.push_str(&suffix);
+            let s_end = text.len();
+            runs.push((
+                s_start..s_end,
+                HighlightStyle {
+                    color: Some(p.ink_3),
+                    ..Default::default()
+                },
+            ));
+        }
+        div()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(row_body_px)
+            .text_color(p.ink)
+            .child(StyledText::new(text).with_highlights(runs))
+            .into_any_element()
+    };
+
+    let key_row_click = entry.key.clone();
+    let on_row_toggle = on_action.clone();
+
+    let top_line = h_flex()
+        .id(SharedString::from(format!("cmp-row-{}", entry.key)))
+        .w_full()
+        .min_w_0()
+        .px_4()
+        .py(px(6.5 * scale))
+        .gap(px(9.0))
+        .items_center()
+        .cursor_pointer()
+        .hover(|s| s.bg(p.hover))
+        .on_click(move |_, w, cx| {
+            on_row_toggle(FeedCardAction::ToggleExpand(key_row_click.clone()), w, cx);
+        })
+        // 1. 等宽时间
+        .child(
+            div()
+                .w(time_col_w)
+                .flex_shrink_0()
+                .font_family("JetBrains Mono")
+                .text_size(sub_px)
+                .text_color(p.ink_3)
+                .child(format_time_hm(&entry.time).to_string()),
+        )
+        // 2. 色点 + 作者名（定宽省略）
+        .child(
+            h_flex()
+                .w(author_col_w)
+                .flex_shrink_0()
+                .gap(px(6.0))
+                .items_center()
+                .overflow_x_hidden()
+                .child(
+                    div()
+                        .w(px(6.0))
+                        .h(px(6.0))
+                        .rounded_full()
+                        .flex_shrink_0()
+                        .bg(accent_color),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_x_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px((12.5 * u_scale).clamp(11.0, 17.0)))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.ink)
+                        .child(entry.name.clone()),
+                ),
+        )
+        // 3. 1 字柔和语义微印章
+        .child(
+            div()
+                .w(kind_col_w)
+                .h(px((18.0 * u_scale).round()))
+                .flex_shrink_0()
+                .rounded(px(4.0))
+                .bg(k_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(mini_px)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(k_fg)
+                .child(kind_short(&entry.kind)),
+        )
+        // 4. 弹性单行核心摘要 / 原帖上下文
+        .child(snippet_el)
+        // 5. 右侧元信息：配图数量 + 吧名 + 展开指示箭头
+        .child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .flex_shrink_0()
+                .when(!all_imgs.is_empty(), |el| {
+                    el.child(
+                        h_flex()
+                            .gap(px(3.0))
+                            .items_center()
+                            .text_size(mini_px)
+                            .text_color(p.ink_3)
+                            .child(icon_svg(IconName::Image, icon_sz, p.ink_3))
+                            .child(all_imgs.len().to_string()),
+                    )
+                })
+                .when(!entry.bar.is_empty() && entry.bar != "—", |el| {
+                    el.child(
+                        div()
+                            .max_w(px((84.0 * u_scale).round()))
+                            .overflow_x_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(mini_px)
+                            .text_color(p.ink_3)
+                            .child(entry.bar.clone()),
+                    )
+                })
+                .child(icon_svg(
+                    if expanded {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    icon_sz,
+                    if expanded { p.accent } else { p.ink_3 },
+                )),
+        );
+
+    let mut container = v_flex()
+        .w_full()
+        .min_w_0()
+        .bg(row_bg)
+        .border_b_1()
+        .border_color(p.line)
+        .child(top_line);
+
+    // 原地展开详情抽屉
+    if expanded {
+        let body_md = stock_dict.to_rich_markdown(&split.body, keyword);
+        let copy_text = entry.content.clone();
+        let on_copy = on_action.clone();
+        let link = entry.link.clone();
+        let on_link = on_action.clone();
+        let key_close = entry.key.clone();
+        let on_close = on_action.clone();
+
+        let mut detail = v_flex()
+            .w_full()
+            .min_w_0()
+            .pl(detail_indent_l)
+            .pr_4()
+            .pt_0p5()
+            .pb_3()
+            .gap_1p5();
+
+        if !body_md.is_empty() {
+            detail = detail.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_size(detail_body_px)
+                    .line_height(relative(1.60))
+                    .text_color(p.ink)
+                    .child(
+                        TextView::markdown(
+                            SharedString::from(format!("cmp-body-{}", entry.key)),
+                            body_md,
+                        )
+                        .selectable(true),
+                    ),
+            );
+        }
+
+        if !entry.quote_text.is_empty() {
+            let quote_md = stock_dict.to_rich_markdown(&entry.quote_text, keyword);
+            detail = detail.child(
+                v_flex()
+                    .w_full()
+                    .px_2p5()
+                    .py_1p5()
+                    .border_l_2()
+                    .border_color(p.line_strong)
+                    .bg(p.quote_bg)
+                    .rounded_r(px(6.0))
+                    .gap_0p5()
+                    .when(!entry.quote_user.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(mini_px)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.ink_2)
+                                .child(format!("@{}", entry.quote_user)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_size(quote_px)
+                            .line_height(relative(1.50))
+                            .text_color(p.ink_2)
+                            .child(
+                                TextView::markdown(
+                                    SharedString::from(format!("cmp-quote-{}", entry.key)),
+                                    quote_md,
+                                )
+                                .selectable(true),
+                            ),
+                    ),
+            );
+        }
+
+        if !all_imgs.is_empty() {
+            detail = detail.child(render_image_strip(
+                &entry.key,
+                &all_imgs,
+                true,
+                scale,
+                sub_px,
+                resolve_image,
+                p,
+                on_action.clone(),
+            ));
+        }
+
+        detail = detail.child(
+            h_flex()
+                .w_full()
+                .mt_0p5()
+                .items_center()
+                .justify_between()
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            h_flex()
+                                .id(SharedString::from(format!("cmp-copy-{}", entry.key)))
+                                .gap_1()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(px(5.0))
+                                .items_center()
+                                .text_size(sub_px)
+                                .text_color(p.ink_3)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.hover).text_color(p.ink))
+                                .on_click(move |_, w, cx| {
+                                    on_copy(FeedCardAction::CopyText(copy_text.clone()), w, cx);
+                                })
+                                .child(icon_svg(IconName::Copy, icon_sz, p.ink_3))
+                                .child("复制"),
+                        )
+                        .when(!link.is_empty(), |el| {
+                            let l = link.clone();
+                            el.child(
+                                h_flex()
+                                    .id(SharedString::from(format!("cmp-link-{}", entry.key)))
+                                    .gap_1()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(5.0))
+                                    .items_center()
+                                    .text_size(sub_px)
+                                    .text_color(p.ink_3)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(p.hover).text_color(p.accent))
+                                    .on_click(move |_, w, cx| {
+                                        on_link(FeedCardAction::OpenLink(l.clone()), w, cx);
+                                    })
+                                    .child(icon_svg(IconName::ArrowUpRight, icon_sz, p.ink_3))
+                                    .child("原文"),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("cmp-close-{}", entry.key)))
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(4.0))
+                        .text_size(sub_px)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.accent)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(p.accent_soft))
+                        .on_click(move |_, w, cx| {
+                            on_close(FeedCardAction::ToggleExpand(key_close.clone()), w, cx);
+                        })
+                        .child("收起"),
+                ),
+        );
+
+        container = container.child(detail);
+    }
+
+    container.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        has_expandable_details, kind_short, truncate_chars, SUMMARY_BODY_CHARS,
+        SUMMARY_QUOTE_CHARS,
+    };
+
+    #[test]
+    fn test_summary_truncation_and_expandable_detection() {
+        let short = "电池还能玩好几天";
+        let (out, trunc) = truncate_chars(short, SUMMARY_BODY_CHARS);
+        assert!(!trunc);
+        assert_eq!(out, short);
+
+        let long: String = "测".repeat(SUMMARY_BODY_CHARS + 10);
+        let (out_l, trunc_l) = truncate_chars(&long, SUMMARY_BODY_CHARS);
+        assert!(trunc_l);
+        assert_eq!(out_l.chars().count(), SUMMARY_BODY_CHARS + 1);
+
+        // 短评 + 短引用 + 无图：不显示多余的「展开详情」按钮
+        assert!(!has_expandable_details(28, 25, 0));
+        // 长文 / 长引用 / 有配图：均应触发可展开
+        assert!(has_expandable_details(SUMMARY_BODY_CHARS + 1, 0, 0));
+        assert!(has_expandable_details(20, SUMMARY_QUOTE_CHARS + 1, 0));
+        assert!(has_expandable_details(10, 0, 1));
+    }
+
+    #[test]
+    fn test_kind_short_mapping() {
+        assert_eq!(kind_short("发帖"), "帖");
+        assert_eq!(kind_short("评论"), "评");
+        assert_eq!(kind_short("转发"), "转");
+        assert_eq!(kind_short("追加"), "追");
+    }
 }

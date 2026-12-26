@@ -30,6 +30,9 @@ icon_assets!(
         UnfoldVertical,
         Trash,
         X,
+        ArrowUpRight,
+        Reply,
+        Image,
     ]
 );
 
@@ -256,6 +259,12 @@ mod asset_tests {
             IconName::WindowMaximize,
             IconName::WindowRestore,
             IconName::WindowClose,
+            IconName::Copy,
+            IconName::ArrowUpRight,
+            IconName::Reply,
+            IconName::Image,
+            IconName::ChevronRight,
+            IconName::ChevronDown,
         ];
         for icon in icons {
             let path = icon.path();

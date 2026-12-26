@@ -1,9 +1,11 @@
 //! 热门股票词典、A 股代码识别、增量词典与 Markdown 行情链接转换（1:1 移植自 `utils/stock.ts`）。
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use diting_core::models::MessageEntry;
+use gpui_kit::{FontWeight, HighlightStyle, Hsla};
 use regex::Regex;
 
 const POPULAR_STOCKS: &[(&str, &str)] = &[
@@ -287,6 +289,170 @@ impl IncrementalStockDict {
         }
         out
     }
+
+    /// 将文本压为单行并精简 `$股票名(代码)$` 外壳，返回 `(展示纯文本, 高亮区间)`，
+    /// 供紧凑扫盘流通过 `StyledText` 单行零开销渲染并保留股市红与搜索关键词高亮。
+    pub fn to_inline_styled_runs(
+        &self,
+        text: &str,
+        keyword: &str,
+        stock_color: Hsla,
+        kw_bg: Hsla,
+    ) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
+        let single_line = collapse_whitespace_single_line(text);
+        if single_line.is_empty() {
+            return (String::new(), Vec::new());
+        }
+
+        let stock_ranges = self.find_stock_ranges(&single_line);
+        let stock_style = HighlightStyle {
+            color: Some(stock_color),
+            font_weight: Some(FontWeight::MEDIUM),
+            ..Default::default()
+        };
+        let kw_style = HighlightStyle {
+            background_color: Some(kw_bg),
+            ..Default::default()
+        };
+
+        let mut out = String::with_capacity(single_line.len());
+        let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        let mut cursor = 0usize;
+
+        for (start, end, _) in stock_ranges {
+            if start > cursor {
+                append_plain_segment_with_kw(
+                    &single_line[cursor..start],
+                    keyword,
+                    kw_style,
+                    &mut out,
+                    &mut highlights,
+                );
+            }
+            let raw = &single_line[start..end];
+            let display = strip_dollar_stock_shell(raw);
+            let stripped_shell = display.len() < raw.len();
+            let out_start = out.len();
+            out.push_str(display);
+            let out_end = out.len();
+            if out_end > out_start {
+                highlights.push((out_start..out_end, stock_style));
+            }
+            // 连续 `$股票1$$股票2$正文` 剥离 `$...$` 外壳后若紧贴下一个非空白/非标点字符，补一个视觉间隔空格
+            if stripped_shell {
+                if let Some(next_ch) = single_line[end..].chars().next() {
+                    if !matches!(
+                        next_ch,
+                        ' ' | '\t'
+                            | '，'
+                            | '。'
+                            | '、'
+                            | '！'
+                            | '？'
+                            | '；'
+                            | '：'
+                            | ','
+                            | '.'
+                            | '!'
+                            | '?'
+                            | ';'
+                            | ':'
+                            | ')'
+                            | '）'
+                            | '》'
+                            | '】'
+                            | ']'
+                    ) {
+                        out.push(' ');
+                    }
+                }
+            }
+            cursor = end;
+        }
+        if cursor < single_line.len() {
+            append_plain_segment_with_kw(
+                &single_line[cursor..],
+                keyword,
+                kw_style,
+                &mut out,
+                &mut highlights,
+            );
+        }
+
+        (out, highlights)
+    }
+}
+
+/// 将任意换行/连续空白压成单空格，供紧凑扫盘流单行展示。
+pub fn collapse_whitespace_single_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_ws = true;
+    for ch in s.chars() {
+        if ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ' {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// 精简 `$华映科技(SZ000536)$` / `$宁德时代$` 外壳为纯股票简称，其余保持原样。
+fn strip_dollar_stock_shell(raw: &str) -> &str {
+    if let Some(inner) = raw.strip_prefix('$').and_then(|s| s.strip_suffix('$')) {
+        if let Some(idx) = inner.find('(') {
+            let name = inner[..idx].trim();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+        let trimmed = inner.trim();
+        if !trimmed.is_empty() {
+            return trimmed;
+        }
+    }
+    raw
+}
+
+fn append_plain_segment_with_kw(
+    segment: &str,
+    keyword: &str,
+    kw_style: HighlightStyle,
+    out: &mut String,
+    highlights: &mut Vec<(Range<usize>, HighlightStyle)>,
+) {
+    let kw = keyword.trim();
+    if kw.is_empty() {
+        out.push_str(segment);
+        return;
+    }
+    let lower_kw = kw.to_lowercase();
+    let mut rest = segment;
+    while let Some(idx) = rest.to_lowercase().find(&lower_kw) {
+        if !rest.is_char_boundary(idx) {
+            break;
+        }
+        let end = (idx + kw.len()).min(rest.len());
+        if !rest.is_char_boundary(end) {
+            break;
+        }
+        out.push_str(&rest[..idx]);
+        let hs = out.len();
+        out.push_str(&rest[idx..end]);
+        let he = out.len();
+        if he > hs {
+            highlights.push((hs..he, kw_style));
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
 }
 
 fn build_name_regex(dict: &HashMap<String, String>) -> Option<Regex> {
@@ -371,5 +537,39 @@ mod tests {
         let md = dict.to_rich_markdown("中际旭创大涨", "大涨");
         assert!(md.contains("[中际旭创](https://quote.eastmoney.com/sz300308.html)"));
         assert!(md.contains("`大涨`"));
+    }
+
+    #[test]
+    fn test_inline_styled_runs_single_line_and_non_overlapping() {
+        let dict = IncrementalStockDict::new();
+        let stock_col: Hsla = gpui_kit::rgb(0xd9383a).into();
+        let kw_bg: Hsla = gpui_kit::rgb(0xfff6d9).into();
+        let (text, runs) = dict.to_inline_styled_runs(
+            "$华映科技(SZ000536)$ 昨天回调\n今天继续盯中际旭创反弹",
+            "反弹",
+            stock_col,
+            kw_bg,
+        );
+        assert_eq!(text, "华映科技 昨天回调 今天继续盯中际旭创反弹");
+        assert_eq!(runs.len(), 3);
+        assert_eq!(&text[runs[0].0.clone()], "华映科技");
+        assert_eq!(&text[runs[1].0.clone()], "中际旭创");
+        assert_eq!(&text[runs[2].0.clone()], "反弹");
+        // 确保区间按字节递增且不重叠
+        for pair in runs.windows(2) {
+            assert!(pair[0].0.end <= pair[1].0.start);
+        }
+
+        // 连续 `$股票1$$股票2$正文` 剥壳后自动补齐视觉空格，避免粘连
+        let (glued, glued_runs) = dict.to_inline_styled_runs(
+            "$北部湾港(SZ000582)$$海欣食品(SZ002702)$昨晚和闺蜜",
+            "",
+            stock_col,
+            kw_bg,
+        );
+        assert_eq!(glued, "北部湾港 海欣食品 昨晚和闺蜜");
+        assert_eq!(glued_runs.len(), 2);
+        assert_eq!(&glued[glued_runs[0].0.clone()], "北部湾港");
+        assert_eq!(&glued[glued_runs[1].0.clone()], "海欣食品");
     }
 }
