@@ -210,6 +210,44 @@ pub fn bring_to_front() {
     }
 }
 
+/// 为主窗口应用 EXE 内嵌的大/小图标（确保任务栏与 Alt+Tab 正确显示应用图标）。
+#[cfg(windows)]
+pub fn apply_window_icon() {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED,
+        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+    };
+
+    let Some(raw) = find_main_hwnd() else {
+        return;
+    };
+    let hwnd = raw as HWND;
+
+    unsafe {
+        let hinstance = GetModuleHandleW(std::ptr::null());
+        // winresource 默认将主图标写入资源 ID 1
+        let icon_res = 1usize as *const u16;
+        let big_w = GetSystemMetrics(SM_CXICON).max(32);
+        let big_h = GetSystemMetrics(SM_CYICON).max(32);
+        let small_w = GetSystemMetrics(SM_CXSMICON).max(16);
+        let small_h = GetSystemMetrics(SM_CYSMICON).max(16);
+
+        let hicon_big = LoadImageW(hinstance, icon_res, IMAGE_ICON, big_w, big_h, LR_SHARED);
+        if !hicon_big.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, hicon_big as isize);
+        }
+
+        let hicon_small = LoadImageW(hinstance, icon_res, IMAGE_ICON, small_w, small_h, LR_SHARED);
+        if !hicon_small.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, hicon_small as isize);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_window_icon() {}
 #[cfg(not(windows))]
 pub fn set_always_on_top(_always_on_top: bool) {}
 #[cfg(not(windows))]

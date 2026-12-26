@@ -137,6 +137,8 @@ fn main() {
             let start_minimized = initial_desktop.start_minimized;
 
             gpui_kit::open_window(options, cx, move |window, cx| {
+                // 应用 EXE 内嵌图标到主窗口与任务栏
+                win_platform::apply_window_icon();
                 // 若开启置顶则应用 Win32 HWND_TOPMOST
                 if always_on_top {
                     win_platform::set_always_on_top(true);
