@@ -55,6 +55,43 @@ use crate::utils::stock::IncrementalStockDict;
 
 const ESTIMATED_ROW_PX: f32 = 135.0;
 
+/// 用于在 `rebuild_rows` 后定位并恢复原阅读位置的稳定行锚点。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RowAnchor {
+    LoadMore,
+    DateHeader(String),
+    Item(String),
+    UnreadDivider,
+    BottomSpacer,
+}
+
+impl RowAnchor {
+    fn of(row: &FeedRow) -> Self {
+        match row {
+            FeedRow::LoadMore { .. } => Self::LoadMore,
+            FeedRow::DateHeader { date, .. } => Self::DateHeader(date.clone()),
+            FeedRow::Item { entry, .. } => Self::Item(entry.key.clone()),
+            FeedRow::UnreadDivider { .. } => Self::UnreadDivider,
+            FeedRow::BottomSpacer => Self::BottomSpacer,
+        }
+    }
+}
+
+/// 重建动态流列表后的滚动位置策略。
+#[derive(Clone, Debug)]
+enum ScrollPolicy {
+    /// 重置到最底部（初始加载、切换筛选/视图/日期/清空）
+    ToBottom,
+    /// 若原本在底部则继续贴底，否则严格保持原阅读锚点不动（新消息到达、高亮自动取消）
+    PreserveOrFollowBottom,
+    /// 始终保持当前阅读锚点不动（展开/收起卡片、点击加载更早动态开始、配置刷新）
+    PreserveAnchor,
+    /// 折叠/展开指定日期分组时，保持原视口锚点或该日期分组标题在原位，绝不跳底
+    AnchorDateHeader(String),
+    /// 顶部追加更早历史后，保持原首条内容行在视野中（上方露出 1 条新加载的历史）
+    AnchorAfterPrepend,
+}
+
 /// 按全列表真实总条目数比例映射的滚动条句柄。
 ///
 /// 解决 GPUI `ListState` 惰性测量导致刚打开时未渲染条目高度为 0、滑块过长且无法一把拉到顶的问题。
@@ -533,7 +570,7 @@ impl DitingApp {
         match ev {
             EngineEvent::History(entries) => {
                 self.merge_entries(entries, false);
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::PreserveOrFollowBottom);
                 cx.notify();
             }
             EngineEvent::New(entries) => {
@@ -552,12 +589,15 @@ impl DitingApp {
                     .iter()
                     .filter(|e| self.matches_current_filter(e))
                     .count() as u32;
-                self.feed_unread = self.feed_unread.saturating_add(visible_new);
+                let near_bottom = self.is_near_bottom();
+                if !near_bottom {
+                    self.feed_unread = self.feed_unread.saturating_add(visible_new);
+                }
                 if let Some(tray) = &self.tray {
                     tray.update_status(self.status.running, self.tray_unread);
                 }
                 self.merge_entries(entries, true);
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::PreserveOrFollowBottom);
                 cx.notify();
 
                 cx.spawn(async move |this, cx| {
@@ -568,7 +608,7 @@ impl DitingApp {
                         for k in &keys {
                             this.new_keys.remove(k);
                         }
-                        this.rebuild_rows();
+                        this.rebuild_rows_with(ScrollPolicy::PreserveOrFollowBottom);
                         cx.notify();
                     });
                 })
@@ -589,7 +629,7 @@ impl DitingApp {
                 self.users = cfg.users;
                 self.groups = cfg.groups;
                 self.config = cfg.config;
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
             EngineEvent::Cleared => {
@@ -714,7 +754,7 @@ impl DitingApp {
             let _ = this.update(cx, |this, cx| {
                 if this.focused_key.as_deref() == Some(key_clear.as_str()) {
                     this.focused_key = None;
-                    this.rebuild_rows();
+                    this.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                     cx.notify();
                 }
             });
@@ -803,7 +843,41 @@ impl DitingApp {
         true
     }
 
+    /// 判断当前动态流是否停留在最底部附近（不受未测量条目影响）。
+    fn is_near_bottom(&self) -> bool {
+        if self.rows.is_empty() {
+            return true;
+        }
+        let last_ix = self.rows.len() - 1;
+        if self.list_state.logical_scroll_top().item_ix >= last_ix.saturating_sub(1) {
+            return true;
+        }
+        if let Some(bounds) = self.list_state.bounds_for_item(last_ix) {
+            let vp_bottom = self.list_state.viewport_bounds().bottom();
+            if bounds.origin.y <= vp_bottom + px(80.0) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn rebuild_rows(&mut self) {
+        self.rebuild_rows_with(ScrollPolicy::ToBottom);
+    }
+
+    fn rebuild_rows_with(&mut self, policy: ScrollPolicy) {
+        // 在替换 rows 之前记录当前视口滚动锚点与是否贴底
+        let was_near_bottom = self.is_near_bottom();
+        let old_top = self.list_state.logical_scroll_top();
+        let old_top_anchor = self.rows.get(old_top.item_ix).map(RowAnchor::of);
+        // 顶部追加历史时，记录当前视口顶部起第一条真正的内容行（跳过 LoadMore）
+        let old_first_content_anchor = self
+            .rows
+            .iter()
+            .skip(old_top.item_ix)
+            .find(|r| !matches!(r, FeedRow::LoadMore { .. }))
+            .map(RowAnchor::of);
+
         let mut user_color_map: HashMap<&str, Option<String>> = HashMap::new();
         let mut group_of_user: HashMap<&str, &str> = HashMap::new();
         let mut hidden_users: HashSet<&str> = HashSet::new();
@@ -947,8 +1021,98 @@ impl DitingApp {
         }
 
         self.rows = rows;
-        self.scrollbar_handle.set_row_count(self.rows.len());
-        self.list_state.reset(self.rows.len());
+        let new_len = self.rows.len();
+        self.scrollbar_handle.set_row_count(new_len);
+        self.list_state.reset(new_len);
+
+        if new_len == 0 {
+            return;
+        }
+
+        // 根据策略恢复滚动位置，避免操作顶部/中间内容时被误重置回底部
+        match policy {
+            ScrollPolicy::ToBottom => {
+                // ListAlignment::Bottom 下 reset 默认停底
+            }
+            ScrollPolicy::PreserveOrFollowBottom => {
+                if !was_near_bottom {
+                    if let Some(anchor) = old_top_anchor {
+                        if let Some(new_ix) =
+                            self.rows.iter().position(|r| RowAnchor::of(r) == anchor)
+                        {
+                            self.list_state.scroll_to(ListOffset {
+                                item_ix: new_ix,
+                                offset_in_item: old_top.offset_in_item,
+                            });
+                        } else {
+                            self.list_state.scroll_to(ListOffset {
+                                item_ix: old_top.item_ix.min(new_len - 1),
+                                offset_in_item: old_top.offset_in_item,
+                            });
+                        }
+                    }
+                }
+            }
+            ScrollPolicy::PreserveAnchor => {
+                if let Some(anchor) = old_top_anchor {
+                    if let Some(new_ix) = self.rows.iter().position(|r| RowAnchor::of(r) == anchor)
+                    {
+                        self.list_state.scroll_to(ListOffset {
+                            item_ix: new_ix,
+                            offset_in_item: old_top.offset_in_item,
+                        });
+                    } else {
+                        self.list_state.scroll_to(ListOffset {
+                            item_ix: old_top.item_ix.min(new_len - 1),
+                            offset_in_item: px(0.0),
+                        });
+                    }
+                }
+            }
+            ScrollPolicy::AnchorDateHeader(target_date) => {
+                // 优先保持原视口顶部锚点不动（展开/折叠下方某天时画面丝滑就地展开）；
+                // 若原顶部行本身在被折叠的日期内而消失，则定位到该日期标题处。
+                if let Some(anchor) = old_top_anchor {
+                    if let Some(new_ix) = self.rows.iter().position(|r| RowAnchor::of(r) == anchor)
+                    {
+                        self.list_state.scroll_to(ListOffset {
+                            item_ix: new_ix,
+                            offset_in_item: old_top.offset_in_item,
+                        });
+                        return;
+                    }
+                }
+                let target_anchor = RowAnchor::DateHeader(target_date);
+                if let Some(date_ix) = self
+                    .rows
+                    .iter()
+                    .position(|r| RowAnchor::of(r) == target_anchor)
+                {
+                    self.list_state.scroll_to(ListOffset {
+                        item_ix: date_ix,
+                        offset_in_item: px(0.0),
+                    });
+                }
+            }
+            ScrollPolicy::AnchorAfterPrepend => {
+                if let Some(anchor) = old_first_content_anchor {
+                    if let Some(new_ix) = self.rows.iter().position(|r| RowAnchor::of(r) == anchor)
+                    {
+                        // 向上多露出 1 行刚加载出来的更早内容，给用户即时视觉反馈
+                        let target_ix = new_ix.saturating_sub(1);
+                        self.list_state.scroll_to(ListOffset {
+                            item_ix: target_ix,
+                            offset_in_item: px(0.0),
+                        });
+                        return;
+                    }
+                }
+                self.list_state.scroll_to(ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.0),
+                });
+            }
+        }
     }
 
     fn scroll_to_bottom(&mut self, cx: &mut Context<Self>) {
@@ -1073,7 +1237,7 @@ impl DitingApp {
             None => return,
         };
         self.older_busy = true;
-        self.rebuild_rows();
+        self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
         cx.notify();
 
         let engine = self.engine.clone();
@@ -1091,7 +1255,7 @@ impl DitingApp {
                     }
                     Err(err) => this.show_banner(format!("加载历史失败：{err}"), cx),
                 }
-                this.rebuild_rows();
+                this.rebuild_rows_with(ScrollPolicy::AnchorAfterPrepend);
                 cx.notify();
             });
         })
@@ -1151,7 +1315,7 @@ impl DitingApp {
             TopBarAction::ToggleDefaultExpanded => {
                 self.prefs.default_expanded = !self.prefs.default_expanded;
                 self.persist_prefs();
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
             TopBarAction::ClearFeed => {
@@ -1182,6 +1346,7 @@ impl DitingApp {
     }
 
     fn handle_sidebar_action(&mut self, action: SidebarAction, cx: &mut Context<Self>) {
+        let mut filter_changed = true;
         match action {
             SidebarAction::SelectAll => {
                 self.prefs.filter.user = None;
@@ -1202,13 +1367,17 @@ impl DitingApp {
                 if !self.group_fold.remove(&g) {
                     self.group_fold.insert(g);
                 }
+                filter_changed = false;
             }
             SidebarAction::ToggleRail => {
                 self.prefs.rail = !self.prefs.rail;
+                filter_changed = false;
             }
         }
         self.persist_prefs();
-        self.rebuild_rows();
+        if filter_changed {
+            self.rebuild_rows();
+        }
         cx.notify();
     }
 
@@ -1216,16 +1385,16 @@ impl DitingApp {
         match action {
             FeedCardAction::ToggleDate(d) => {
                 let cur = self.prefs.collapsed_dates.get(&d).copied().unwrap_or(false);
-                self.prefs.collapsed_dates.insert(d, !cur);
+                self.prefs.collapsed_dates.insert(d.clone(), !cur);
                 self.persist_prefs();
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::AnchorDateHeader(d));
                 cx.notify();
             }
             FeedCardAction::ToggleExpand(k) => {
                 if !self.expanded_keys.remove(&k) {
                     self.expanded_keys.insert(k);
                 }
-                self.rebuild_rows();
+                self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
             FeedCardAction::CopyText(text) => {

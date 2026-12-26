@@ -115,7 +115,7 @@ pub fn render_title_bar(
                          cb: Box<dyn Fn(&mut Window, &mut App) + 'static>| {
         div()
             .id(id)
-            .px(px(7.0))
+            .px(px(5.5))
             .py(px(2.0))
             .rounded_sm()
             .text_size(px(12.0))
@@ -335,20 +335,20 @@ pub fn render_title_bar(
                         ),
                 ),
         )
-        // 中间：仅在「动态」视图下显示搜索框与类型过滤（弹性宽度防止挤压右侧按钮）
+        // 中间：仅在「动态」视图下显示搜索框与类型/日期过滤（仅搜索框弹性缩放，避免高缩放下截断「日期」按钮）
         .when(props.active_view == AppView::Feed, |bar| {
             bar.child(
                 h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .max_w(px(300.0))
-                    .gap(px(6.0))
+                    .min_w(px(220.0))
+                    .max_w(px(360.0))
+                    .gap(px(4.0))
                     .items_center()
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(80.0))
-                            .max_w(px(160.0))
+                            .min_w(px(64.0))
+                            .max_w(px(150.0))
                             .child(Input::new(props.search_input).small()),
                     )
                     .when(props.search_active, |el| {
@@ -361,6 +361,7 @@ pub fn render_title_bar(
                                 .text_xs()
                                 .text_color(p.ink_3)
                                 .cursor_pointer()
+                                .flex_shrink_0()
                                 .hover(|s| s.bg(p.hover).text_color(p.ink))
                                 .on_click(move |_, w, cx| {
                                     on_clear(TopBarAction::ClearSearch, w, cx);
@@ -382,7 +383,7 @@ pub fn render_title_bar(
                     .child(
                         div()
                             .id("topbar-date-btn")
-                            .px(px(7.0))
+                            .px(px(6.0))
                             .py(px(2.0))
                             .rounded_sm()
                             .text_size(px(12.0))
@@ -410,14 +411,14 @@ pub fn render_title_bar(
         .child(
             div()
                 .flex_1()
-                .min_w(px(16.0))
+                .min_w(px(8.0))
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )
         // 右侧：工具按钮（纯客户区，100% 可点击）
         .child(
             h_flex()
-                .gap_1()
+                .gap(px(2.0))
                 .items_center()
                 .flex_shrink_0()
                 .child(make_tool_btn(
