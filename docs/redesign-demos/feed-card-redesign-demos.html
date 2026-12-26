@@ -1,0 +1,2595 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>谛听 · 动态卡片与紧凑/展开模式重设计 Demo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231772b4'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%23fff' font-size='16' font-family='serif' font-weight='700'%3E%E8%B0%9B%3C/text%3E%3C/svg%3E">
+  <style>
+    @font-face {
+      font-family: "Diting Serif";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("data:font/woff2;base64,d09GMgABAAAAAAU4ABEAAAAACMAAAATcAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGx4cQAZgP1NUQVQqAEQRCAqGZIUyCwoAATYCJAMOBCAFhBgHIAwHFyQYChvaBsjEh6fTen9mgp2JKqcS072S2Kycrpjbg1Qc0dsz8vencihXwPoE4D+TvHTamotwAc+BxaJUwDuMXVxGEwgAFqbMERITl5IJIRgQh0Zj0xI5DAMffutU0dfeCLua9qoG2NWWNdfBrqGsuQx2jWWdzbCrP9T2OEN/Qj0MHkDNU7lITXZNSDG8iE+EoihokhwmJ5w+CpHxin78QbxCEQ855IsmdKtmFrQwI8S8lE8E+WGKot6pXs4HAYFwhqBrt5iC6qmp7SQhUKk0iC71cPdoGKBrmenaTgYeyC2EMD8tz3RZNJkz9Ss0n1ze7tjtge7EEtFoIF2hBsJuE4BIAZJbg+QKvH8SAaQMTdO0SKAtFosZzlgs4cQMx3GshBUxWQItfn2NpKpK0CutrubXdIhzxi4+8IieUsmKcjhG+TzL9hOSxVKjm5ubm5n6Ozs7O6QmS6m2U29uZuq/tLPTSEgWB5YZvaBm2RI2I0up0qWUKjXLZnNgB57Zunrs/jtOJ7ad8qKzlEpdjJ56PubICf0D5+zI2P6NDW6BkMpRlZplaUKyxBBlX926YaN61vjIdfvzt43LlEpdalSlZlleRUaW0ubCpo3+0ZMnDThISM3YxQce0FOyEmNx6QuvXD12/x2nk9vGZUoVe2EzgD25Y9F5fmcnWO/Q5mZIiS2VqTh+6opu9kOXCW2SkaVU2RiAJflbW0+cuqB2OnLrSacssMYVPbvy3RXT0EODRU+EHvJyfKpgMPRQ0RNeoYfAu2sZdg/2uqZ/L/iKu/2kbq8Fbe+mL33Kh7WddNPWC9zTZdkZ3dhSmmU7G+Wf3uc4JV5MrFwcbOu2rP16SGdeHEk7t/f5NPq/UuuBNvdxsylH/toJI+2XGtnEpszYpE/fpb+/rK0zMXbT7CYs38r9PNqy7pDRx+0wjrb56LublUnWuzcftP08tFIYX9DQkiHFx+mRPJnWtl4Y7/oxfVmZK1pcws1iKu6GUckVQUnO8zUbeezHAXvL+Q//9BPvsUU9PX9iN1teNPdGVJTX9Q2PkRKLAFOB6fMSlBoXfRduEDX4cKhx+XXps/x9MbY6im/3WRiYaA0kxJlIN7RrcpKKkpKcivz/y/3SOzE2b8Uj5tozlY4ht7synlP0a+vKVKbeJYrYgrZZx8Z0HxLDKVysZdfVq03f5en3/Wt2axEAAHL3jz+zqalHiTTkNyFN77JpfPrcqYfdd7vtH/0r/ucu1yyQgID/FvDL/5EZ+f9TgLv/X/F/0VzzOyAY9ZGsxN8AdEfCoCzPUPUI/zlGai4Ww2/PzuzB3lwSFeoJjImDnoKQyPU0QvC5noENHtfzUIzyGB9y9KGTwA+iMCEQvXaEQLe/czmoQh1qUItOs7kTrehAENwZuQUnq9CMaqa9GZ1oRB0qUs87UAU3tKAdNUhDCzrl5gxUoR11qGbOR8MVUWhBIyqRnSd3sKiHz+Twghs84AFvuCIBnghGbWuoKJO7WcGTmMXBaEIZGjBCyWpUoReR9uDXBxt5Uc6CnBXlY0bbXjwUUCAewTNn7oRjpB1QAcf5lHvAE/5w9Z1e8IHlkahEC8rna3XYW8JAj+53Q1k5uK0/2QR3OGKVviGbNPfCC9qr+4lm6gazBCID+fV/0WXUaqT/RY28YDKBpaBbYQZDAA==") format("woff2");
+      unicode-range: U+542C, U+8C1B;
+    }
+    @font-face {
+      font-family: "Diting Mono";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("data:font/woff2;base64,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") format("woff2");
+    }
+
+    :root {
+      --font: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --serif: "Diting Serif", "Noto Serif SC", "Songti SC", "SimSun", serif;
+      --mono: "Diting Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+      --stage-bg: #dde2ea;
+      --stage-bar: rgba(255, 255, 255, 0.92);
+      --stage-line: rgba(15, 23, 42, 0.10);
+
+      /* Diting Scheme D Light Tokens */
+      --float-canvas: #e9edf3;
+      --side-bg: #f6f7fa;
+      --bg: #f3f4f7;
+      --card: #ffffff;
+      --card-subtle: #f8f9fc;
+      --card-hover: #fbfcfe;
+      --hover: rgba(15, 23, 42, 0.05);
+      --hover-strong: rgba(15, 23, 42, 0.09);
+      --line: rgba(15, 23, 42, 0.08);
+      --line-strong: rgba(15, 23, 42, 0.15);
+      --ink: #181c24;
+      --ink-2: #4a5262;
+      --ink-3: #838b9b;
+      --accent: #1772b4;
+      --accent-soft: #e6f0f9;
+      --stock-red: #d9383a;
+      --stock-red-soft: rgba(217, 56, 58, 0.09);
+      --ok: #1ba784;
+      --ok-soft: rgba(27, 167, 132, 0.12);
+      --new-bg: #fff9e8;
+      --new-bar: #e3a21a;
+      --quote-bg: #f4f6fa;
+      --quote-line: rgba(15, 23, 42, 0.14);
+      --shadow-win: 0 18px 48px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+
+      /* 4 Semantic Kind Colors */
+      --k-post-fg: #0b875b; --k-post-bg: rgba(11, 135, 91, 0.10); --k-post-bd: rgba(11, 135, 91, 0.22);
+      --k-reply-fg: #1d5fd6; --k-reply-bg: rgba(29, 95, 214, 0.09); --k-reply-bd: rgba(29, 95, 214, 0.20);
+      --k-repost-fg: #c26a0a; --k-repost-bg: rgba(194, 106, 10, 0.10); --k-repost-bd: rgba(194, 106, 10, 0.22);
+      --k-append-fg: #7c4dff; --k-append-bg: rgba(124, 77, 255, 0.09); --k-append-bd: rgba(124, 77, 255, 0.22);
+
+      color-scheme: light;
+    }
+
+    :root[data-theme="dark"] {
+      --stage-bg: #07090d;
+      --stage-bar: rgba(18, 22, 30, 0.92);
+      --stage-line: rgba(255, 255, 255, 0.08);
+
+      --float-canvas: #0b0e14;
+      --side-bg: #141821;
+      --bg: #11151d;
+      --card: #181d27;
+      --card-subtle: #141821;
+      --card-hover: #1e2431;
+      --hover: rgba(255, 255, 255, 0.06);
+      --hover-strong: rgba(255, 255, 255, 0.11);
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.16);
+      --ink: #e8ebf1;
+      --ink-2: #aeb6c6;
+      --ink-3: #717b8f;
+      --accent: #5aa3e0;
+      --accent-soft: #1d2f42;
+      --stock-red: #f26161;
+      --stock-red-soft: rgba(242, 97, 97, 0.14);
+      --ok: #3fc39e;
+      --ok-soft: rgba(63, 195, 158, 0.14);
+      --new-bg: #272215;
+      --new-bar: #e0b04a;
+      --quote-bg: rgba(255, 255, 255, 0.04);
+      --quote-line: rgba(255, 255, 255, 0.15);
+      --shadow-win: 0 22px 58px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.25);
+
+      --k-post-fg: #4fd39c; --k-post-bg: rgba(79, 211, 156, 0.14); --k-post-bd: rgba(79, 211, 156, 0.28);
+      --k-reply-fg: #7eb0ff; --k-reply-bg: rgba(126, 176, 255, 0.14); --k-reply-bd: rgba(126, 176, 255, 0.28);
+      --k-repost-fg: #f3aa58; --k-repost-bg: rgba(243, 170, 88, 0.14); --k-repost-bd: rgba(243, 170, 88, 0.28);
+      --k-append-fg: #b694ff; --k-append-bg: rgba(182, 148, 255, 0.15); --k-append-bd: rgba(182, 148, 255, 0.28);
+
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font: 14px/1.5 var(--font);
+      background: var(--stage-bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { background: none; border: 0; padding: 0; cursor: pointer; }
+    button:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    svg { display: block; flex-shrink: 0; }
+
+    /* =====================================================================
+       TOP STAGE SWITCHER BAR
+       ===================================================================== */
+    .stage-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 20px;
+      background: var(--stage-bar);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--stage-line);
+      flex-wrap: wrap;
+    }
+    .stage-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .stage-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+    .stage-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      background: var(--hover);
+      border: 1px solid var(--line);
+    }
+    .seg-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--card);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+    }
+    .seg-btn.legacy-btn[aria-pressed="true"] {
+      color: var(--ink-2);
+    }
+
+    /* =====================================================================
+       DESKTOP WINDOW STAGE
+       ===================================================================== */
+    .stage {
+      padding: 18px 20px 36px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .win-d {
+      width: 1240px;
+      max-width: 100%;
+      height: calc(100dvh - 96px);
+      min-height: 620px;
+      max-height: 860px;
+      display: flex;
+      flex-direction: column;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--float-canvas);
+      border: 1px solid var(--line-strong);
+      box-shadow: var(--shadow-win);
+    }
+
+    /* Topbar (Scheme D) */
+    .tb-d {
+      height: 48px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      padding: 6px 6px 6px 14px;
+      gap: 10px;
+    }
+    .tb-d-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .brand-word {
+      font-family: var(--serif);
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: 0.08em;
+      line-height: 1;
+      user-select: none;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 9px 0 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink-2);
+    }
+    .status-dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px var(--ok-soft);
+    }
+    .tb-d-island {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 6px;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+    }
+    .nav-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .nav-seg button {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .nav-seg button:hover { color: var(--ink); }
+    .nav-seg button[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .v-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--line-strong);
+      flex-shrink: 0;
+      margin: 0 2px;
+    }
+    .search-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: 170px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
+    }
+    .search-box:focus-within {
+      width: 216px;
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+    .search-box .s-ic { color: var(--ink-3); }
+    .search-box input {
+      border: 0;
+      outline: 0;
+      background: transparent;
+      width: 100%;
+      min-width: 0;
+      font-size: 12.5px;
+    }
+    .search-box input::placeholder { color: var(--ink-3); }
+
+    /* Filter D5 inside island */
+    .flt-d5 {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .flt-d5 button {
+      width: 24px;
+      height: 22px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .flt-d5 button:hover { background: var(--hover); color: var(--ink); }
+    .flt-d5.is-filtered button[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .flt-d5.is-filtered button[aria-pressed="false"] {
+      color: var(--ink-3);
+      opacity: 0.42;
+    }
+
+    .drag-spacer { flex: 1; min-width: 10px; }
+
+    .tb-d-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 34px;
+      padding: 0 4px;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+    .dock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .dock-pill:hover { background: var(--hover); color: var(--ink); }
+    .dock-pill[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      color: var(--ink-2);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .icon-btn:hover { background: var(--hover); color: var(--ink); }
+    .win-ctrls {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding-right: 2px;
+      flex-shrink: 0;
+    }
+    .win-ctrl {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-2);
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .win-ctrl:hover { background: var(--hover-strong); color: var(--ink); }
+    .win-ctrl.close:hover { background: #e81123; color: #fff; }
+
+    /* Market Strip */
+    .mkt-wrap {
+      padding: 0 10px 8px;
+      flex-shrink: 0;
+    }
+    .mkt-bar {
+      height: 28px;
+      display: flex;
+      align-items: center;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .mkt-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 11px;
+      height: 100%;
+      border-right: 1px solid var(--line);
+    }
+    .mkt-seg.tail { margin-left: auto; border-right: 0; color: var(--ink-3); font-family: var(--mono); }
+    .mkt-idx { display: inline-flex; align-items: baseline; gap: 4px; }
+    .mkt-idx .nm { color: var(--ink-3); font-size: 11.5px; }
+    .mkt-idx .px { font-family: var(--mono); font-weight: 600; color: var(--ok); opacity: 0.85; }
+    .mkt-idx .chg { font-family: var(--mono); font-size: 11.5px; color: var(--ok); opacity: 0.85; }
+    .mkt-idx.up .px, .mkt-idx.up .chg { color: var(--stock-red); opacity: 1; }
+
+    /* =====================================================================
+       WORKSPACE BODY (SIDEBAR + FEED ISLAND)
+       ===================================================================== */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      gap: 8px;
+      padding: 0 10px 10px;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 204px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      overflow: hidden;
+      transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sidebar.rail { width: 52px; }
+    .side-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .side-group-hd {
+      padding: 8px 8px 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sidebar.rail .side-group-hd { justify-content: center; padding: 6px 0 4px; }
+    .side-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--ink-2);
+      text-align: left;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .sidebar.rail .side-item { justify-content: center; padding: 6px 0; }
+    .side-item:hover { background: var(--hover); color: var(--ink); }
+    .side-item[aria-current="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .side-item .u-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .side-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .side-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .side-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .side-cnt {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .side-item[aria-current="true"] .side-cnt { color: var(--accent); }
+    .side-foot {
+      padding: 6px 8px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: flex-end;
+    }
+    .sidebar.rail .side-foot { justify-content: center; }
+
+    /* Main Feed Container */
+    .feed-pane {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      container-type: inline-size;
+      container-name: feed;
+    }
+    .feed-pane[data-scheme="b"] {
+      background: var(--card);
+    }
+    .feed-pane[data-scheme="a"][data-density="compact"] {
+      background: var(--card);
+    }
+
+    .feed-scroll {
+      flex: 1;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+
+    /* Custom subtle scrollbars */
+    .feed-scroll::-webkit-scrollbar,
+    .side-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
+    .feed-scroll::-webkit-scrollbar-thumb,
+    .side-scroll::-webkit-scrollbar-thumb {
+      background: var(--line-strong);
+      border-radius: 999px;
+    }
+    .feed-scroll::-webkit-scrollbar-track,
+    .side-scroll::-webkit-scrollbar-track { background: transparent; }
+
+    /* Date Header & Unread Divider */
+    .date-hdr {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px 18px 6px;
+      font-size: 12px;
+      color: var(--ink-3);
+      user-select: none;
+    }
+    :where([data-density="compact"]) .date-hdr {
+      padding: 8px 16px 4px;
+    }
+    .date-hdr .d-caret { font-size: 10px; width: 10px; text-align: center; }
+    .date-hdr .d-label { font-weight: 600; color: var(--ink-2); }
+    .date-hdr.today .d-label { color: var(--accent); }
+    .date-hdr .d-cnt { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .date-hdr .d-line { flex: 1; height: 1px; background: var(--line); }
+
+    .unread-div {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 18px;
+      font-size: 11.5px;
+      color: var(--accent);
+    }
+    :where([data-density="compact"]) .unread-div { padding: 4px 16px; }
+    .unread-div .u-line { flex: 1; height: 1px; background: color-mix(in srgb, var(--accent) 32%, transparent); }
+    .unread-div .u-pill {
+      padding: 1px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Inline Stock Link & Highlight */
+    .stock-ref {
+      color: var(--stock-red);
+      font-weight: 500;
+      text-decoration: none;
+      border-radius: 3px;
+      padding: 0 1px;
+      transition: background-color 120ms ease;
+    }
+    .stock-ref:hover {
+      background: var(--stock-red-soft);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    mark.kw {
+      background: color-mix(in srgb, var(--new-bar) 30%, transparent);
+      color: inherit;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    /* Shared Action Micro-Buttons */
+    .act-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .act-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 5px;
+      font-size: 12px;
+      color: var(--ink-3);
+      transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+    }
+    .act-btn:hover { background: var(--hover); color: var(--ink); }
+    .act-btn.link-act:hover { color: var(--accent); }
+
+    /* Shared Expand Toggle */
+    .exp-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--accent);
+      padding: 1px 4px;
+      margin-left: -4px;
+      border-radius: 4px;
+      transition: background-color 120ms ease;
+    }
+    .exp-toggle:hover { background: var(--accent-soft); }
+
+    /* Shared Image Gallery & Micro-Thumbs */
+    .thumb-gallery {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .thumb-card {
+      position: relative;
+      width: 124px;
+      height: 82px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--card-subtle);
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease;
+    }
+    .thumb-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .thumb-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .thumb-cap {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      padding: 2px 6px;
+      font-size: 10.5px;
+      color: #fff;
+      background: linear-gradient(transparent, rgba(15, 23, 42, 0.72));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .micro-thumbs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .micro-thumb {
+      width: 34px;
+      height: 24px;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--card-subtle);
+      flex-shrink: 0;
+      transition: border-color 120ms ease;
+    }
+    .micro-thumb:hover { border-color: var(--accent); }
+    .micro-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .micro-thumb-lbl {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      margin-left: 2px;
+    }
+
+    /* Inline Compact Indicators (only for compact single-line rows) */
+    .c-meta-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11.5px;
+      color: var(--ink-3);
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    /* =====================================================================
+       SCHEME A: 浮墨分栏 (Editorial Timeline)
+       Standard: Floating light cards with subtle author monogram anchor
+       Compact: Seamless telegraph ticker rows inside white island
+       ===================================================================== */
+    .feed-list[data-scheme="a"] {
+      padding: 4px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .feed-list[data-scheme="a"][data-density="compact"] {
+      padding: 2px 0 28px;
+      gap: 0;
+    }
+
+    .card-a {
+      display: grid;
+      grid-template-columns: 30px minmax(0, 1fr);
+      gap: 11px;
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-card);
+      transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+    }
+    .card-a:hover {
+      border-color: var(--line-strong);
+      background: var(--card-hover);
+    }
+    .card-a.is-new {
+      background: var(--new-bg);
+      border-color: color-mix(in srgb, var(--new-bar) 34%, var(--line));
+    }
+
+    /* Content-based styling with :has() */
+    .card-a:has(.thumb-gallery) {
+      padding-bottom: 14px;
+    }
+
+    .card-a .a-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      background: color-mix(in srgb, var(--u-color) 13%, transparent);
+      color: var(--u-color);
+      margin-top: 1px;
+      user-select: none;
+    }
+    .card-a .a-main { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .card-a .a-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-a .a-who {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .card-a .a-author {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .card-a .a-kind {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--kfg);
+    }
+    .card-a .a-bar {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+    .card-a .a-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .card-a .a-hover-acts {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease;
+    }
+    .card-a:hover .a-hover-acts,
+    .card-a:focus-within .a-hover-acts {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .card-a .a-time {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .card-a .a-ctx {
+      font-size: 12.5px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-a .a-ctx strong { font-weight: 500; color: var(--ink-2); }
+
+    .card-a .a-body {
+      font-size: 14px;
+      line-height: 1.66;
+      color: var(--ink);
+      white-space: pre-line;
+      word-break: break-word;
+    }
+    .card-a.is-summary .a-body.clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Summary vs Full Quote in Scheme A */
+    .card-a .a-quote-mini {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--quote-bg);
+      font-size: 12.5px;
+      color: var(--ink-2);
+      text-align: left;
+      transition: background-color 120ms ease;
+    }
+    .card-a .a-quote-mini:hover { background: var(--hover); }
+    .card-a .a-quote-mini .q-icon { color: var(--ink-3); flex-shrink: 0; }
+    .card-a .a-quote-mini .q-user { font-weight: 500; color: var(--ink-2); flex-shrink: 0; }
+    .card-a .a-quote-mini .q-text {
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .card-a .a-quote-full {
+      margin-top: 2px;
+      padding: 8px 11px;
+      border-radius: 7px;
+      background: var(--quote-bg);
+      border-left: 2px solid var(--quote-line);
+      font-size: 13px;
+      line-height: 1.56;
+      color: var(--ink-2);
+    }
+    .card-a .a-quote-full .q-head {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-3);
+      margin-bottom: 3px;
+    }
+
+    .card-a .a-foot {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    /* Compact Telegraph Row for Scheme A */
+    .row-compact-a {
+      border-bottom: 1px solid var(--line);
+      background: var(--card);
+      transition: background-color 110ms ease;
+    }
+    .row-compact-a.is-new { background: var(--new-bg); }
+    .row-compact-a:hover { background: var(--hover); }
+    .row-compact-a.is-open { background: var(--card-subtle); }
+
+    .rc-a-line {
+      display: grid;
+      grid-template-columns: 44px 112px 22px minmax(0, 1fr) auto 18px;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 7px 16px;
+      text-align: left;
+      font-size: 13px;
+    }
+    .rc-time {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .rc-author {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-weight: 600;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+    .rc-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--u-color);
+      flex-shrink: 0;
+    }
+    .rc-author span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .rc-kind {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 18px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--kfg);
+      background: var(--kbg);
+    }
+    .rc-snippet {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink);
+      min-width: 0;
+    }
+    .rc-snippet .rc-q-inline {
+      color: var(--ink-3);
+      margin-left: 8px;
+      font-size: 12px;
+    }
+    .row-compact-a.is-open .rc-snippet,
+    .strip-c.is-open .rc-snippet {
+      color: var(--ink-3);
+      font-size: 12px;
+    }
+    .rc-tail {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .rc-bar {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      max-width: 84px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .rc-chev {
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .row-compact-a.is-open .rc-chev { transform: rotate(90deg); color: var(--accent); }
+
+    .rc-a-detail {
+      padding: 2px 16px 12px 195px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rc-a-detail .d-body {
+      font-size: 13.5px;
+      line-height: 1.62;
+      color: var(--ink);
+      white-space: pre-line;
+    }
+    .rc-a-detail .d-quote {
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: var(--quote-bg);
+      border-left: 2px solid var(--quote-line);
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-2);
+    }
+    .rc-a-detail .d-foot {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    /* =====================================================================
+       SCHEME B: 报刊流瀑 (Borderless Stream — Zero Card Boxes)
+       Standard: Pure horizontal rule stream with left 66px time/kind rail
+       Compact: Ultra-crisp Bloomberg-style wire lines
+       ===================================================================== */
+    .feed-list[data-scheme="b"] {
+      padding: 0 0 28px;
+      display: flex;
+      flex-direction: column;
+    }
+    .item-b {
+      position: relative;
+      display: grid;
+      grid-template-columns: 72px minmax(0, 1fr);
+      gap: 14px;
+      padding: 15px 22px 15px 18px;
+      border-bottom: 1px solid var(--line);
+      background: var(--card);
+      transition: background-color 120ms ease;
+    }
+    .item-b:hover { background: var(--card-subtle); }
+    .item-b.is-new { background: var(--new-bg); }
+    .item-b.is-new::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 8px; bottom: 8px;
+      width: 2.5px;
+      border-radius: 0 2px 2px 0;
+      background: var(--new-bar);
+    }
+
+    .item-b .b-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+      padding-top: 2px;
+    }
+    .item-b .b-time {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .item-b .b-kind {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--kfg);
+      background: var(--kbg);
+    }
+
+    .item-b .b-main { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .item-b .b-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .item-b .b-who {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .item-b .b-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--u-color);
+      flex-shrink: 0;
+    }
+    .item-b .b-author {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .item-b .b-sep { color: var(--ink-3); font-size: 11px; }
+    .item-b .b-bar { font-size: 12.5px; color: var(--ink-3); }
+    .item-b .b-ctx-inline {
+      font-size: 12.5px;
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 340px;
+    }
+    .item-b .b-hover-acts {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease;
+    }
+    .item-b:hover .b-hover-acts,
+    .item-b:focus-within .b-hover-acts {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .item-b .b-body {
+      font-size: 14.5px;
+      line-height: 1.68;
+      color: var(--ink);
+      white-space: pre-line;
+      max-width: 74ch;
+    }
+    .item-b.is-summary .b-body.clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .item-b .b-quote-mini {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 3px 0;
+      font-size: 12.5px;
+      color: var(--ink-3);
+      text-align: left;
+    }
+    .item-b .b-quote-mini:hover { color: var(--ink-2); }
+    .item-b .b-quote-mini .q-txt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .item-b .b-quote-full {
+      margin-top: 3px;
+      padding: 8px 12px;
+      border-left: 2px solid color-mix(in srgb, var(--u-color) 42%, var(--line-strong));
+      background: var(--quote-bg);
+      border-radius: 0 6px 6px 0;
+      font-size: 13px;
+      line-height: 1.56;
+      color: var(--ink-2);
+      max-width: 70ch;
+    }
+    .item-b .b-quote-full .q-who {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      margin-bottom: 2px;
+    }
+
+    /* Scheme B Compact Mode */
+    .feed-list[data-scheme="b"][data-density="compact"] .item-b {
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 10px;
+      padding: 6px 16px 6px 14px;
+    }
+    .feed-list[data-scheme="b"][data-density="compact"] .item-b .b-rail {
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      padding-top: 1px;
+    }
+    .feed-list[data-scheme="b"][data-density="compact"] .item-b .b-time {
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }
+    .feed-list[data-scheme="b"][data-density="compact"] .item-b .b-kind {
+      padding: 0 4px;
+      font-size: 10.5px;
+      line-height: 17px;
+    }
+    .b-wire-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .b-wire-author {
+      font-weight: 600;
+      font-size: 12.5px;
+      color: var(--u-color);
+      flex-shrink: 0;
+      max-width: 108px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .b-wire-text {
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .b-wire-q {
+      color: var(--ink-3);
+      font-size: 12px;
+      max-width: 210px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* =====================================================================
+       SCHEME C: 情报卡片 (Structured Intel Card — Q&A Split + Fade Clamp)
+       Standard: Elevated clean cards with distinct Q&A top/bottom split tray
+       Compact: Crisp thin-bordered intel strips (preserves card boundary feel)
+       ===================================================================== */
+    .feed-list[data-scheme="c"] {
+      padding: 6px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .feed-list[data-scheme="c"][data-density="compact"] {
+      padding: 6px 14px 28px;
+      gap: 4px;
+    }
+
+    .card-c {
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .card-c:hover { border-color: var(--line-strong); }
+    .card-c.is-new {
+      border-color: color-mix(in srgb, var(--new-bar) 42%, var(--line));
+      background: var(--new-bg);
+    }
+
+    /* Top Quote Tray for Q&A comments (Ask -> Answer natural reading flow!) */
+    .card-c .c-ask-tray {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 8px 15px;
+      background: var(--quote-bg);
+      border-bottom: 1px solid var(--line);
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-2);
+    }
+    .card-c.is-summary .c-ask-tray {
+      padding: 6px 15px;
+      align-items: center;
+    }
+    .card-c .c-ask-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+      flex-shrink: 0;
+    }
+    .card-c .c-ask-body { min-width: 0; flex: 1; }
+    .card-c.is-summary .c-ask-body {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .card-c .c-ask-user { font-weight: 600; color: var(--ink-2); margin-right: 4px; }
+
+    .card-c .c-core {
+      padding: 12px 15px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .card-c .c-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-c .c-who {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .card-c .c-swatch {
+      width: 3px;
+      height: 14px;
+      border-radius: 2px;
+      background: var(--u-color);
+      flex-shrink: 0;
+    }
+    .card-c .c-author {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .card-c .c-kind {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 0 6px;
+      line-height: 19px;
+      border-radius: 5px;
+      color: var(--kfg);
+      background: var(--kbg);
+    }
+    .card-c .c-bar {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+    .card-c .c-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .card-c .c-hover-acts {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease;
+    }
+    .card-c:hover .c-hover-acts,
+    .card-c:focus-within .c-hover-acts {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .card-c .c-time {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .card-c .c-body-wrap { position: relative; }
+    .card-c .c-body {
+      font-size: 14px;
+      line-height: 1.66;
+      color: var(--ink);
+      white-space: pre-line;
+    }
+    .card-c.is-summary .c-body.clamped {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .card-c .c-meta-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .card-c .c-ctx-foot {
+      font-size: 12px;
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Compact Card Strip for Scheme C */
+    .strip-c {
+      border-radius: 7px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      overflow: hidden;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .strip-c:hover { border-color: var(--line-strong); }
+    .strip-c.is-new {
+      background: var(--new-bg);
+      border-color: color-mix(in srgb, var(--new-bar) 40%, var(--line));
+    }
+    .strip-c-row {
+      display: grid;
+      grid-template-columns: 3px 42px 98px 20px minmax(0, 1fr) auto 18px;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 12px 6px 0;
+      text-align: left;
+      font-size: 13px;
+    }
+    .strip-c-bar {
+      width: 3px;
+      align-self: stretch;
+      background: var(--u-color);
+    }
+    .strip-c-detail {
+      padding: 6px 14px 12px 15px;
+      border-top: 1px solid var(--line);
+      background: var(--card-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* =====================================================================
+       LEGACY REFERENCE (Current feed_card.rs reproduction for A/B comparison)
+       Notice how dense only changes padding by 4px and collapse only hits >240c!
+       ===================================================================== */
+    .feed-list[data-scheme="legacy"] {
+      padding: 4px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .feed-list[data-scheme="legacy"][data-density="compact"] {
+      gap: 6px;
+    }
+    .card-legacy {
+      display: flex;
+      align-items: stretch;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--card);
+      border: 1px solid var(--line);
+    }
+    .card-legacy.is-new { background: var(--new-bg); }
+    .card-legacy .leg-bar { width: 3.5px; flex-shrink: 0; background: var(--u-color); }
+    .card-legacy .leg-body {
+      flex: 1;
+      min-width: 0;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .feed-list[data-scheme="legacy"][data-density="compact"] .card-legacy .leg-body {
+      padding: 8px 12px;
+    }
+    .card-legacy .leg-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-legacy .leg-who { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .card-legacy .leg-name { font-size: 14px; font-weight: 600; color: var(--u-color); }
+    .card-legacy .leg-pill {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .card-legacy .leg-ctx { font-size: 12px; color: var(--ink-3); }
+    .card-legacy .leg-txt { font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-line; }
+    .card-legacy .leg-quote {
+      margin-top: 2px;
+      padding: 5px 10px;
+      border-left: 2px solid var(--line-strong);
+      background: var(--hover);
+      border-radius: 0 4px 4px 0;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+    .card-legacy .leg-thumbs { display: flex; gap: 8px; margin-top: 4px; }
+    .card-legacy .leg-thumbs img {
+      width: 88px;
+      height: 66px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      object-fit: cover;
+      cursor: pointer;
+    }
+
+    /* =====================================================================
+       NATIVE LIGHTBOX DIALOG & TOAST
+       ===================================================================== */
+    dialog.lightbox {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      max-width: min(90vw, 820px);
+      max-height: 88vh;
+      overflow: visible;
+    }
+    dialog.lightbox::backdrop {
+      background: rgba(10, 14, 22, 0.72);
+      backdrop-filter: blur(4px);
+    }
+    .lb-box {
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: var(--shadow-win);
+    }
+    .lb-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .lb-img {
+      display: block;
+      width: min(82vw, 720px);
+      height: auto;
+      background: var(--card-subtle);
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      z-index: 60;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--card);
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow-win);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Container-aware adaptation for narrow feed panes */
+    @container feed (max-width: 640px) {
+      .rc-a-line {
+        grid-template-columns: 42px 86px 20px minmax(0, 1fr) 16px;
+      }
+      .rc-tail { display: none; }
+      .rc-a-detail { padding-left: 16px; }
+      .b-wire-q { display: none; }
+      .strip-c-row {
+        grid-template-columns: 3px 40px 80px 20px minmax(0, 1fr) 16px;
+      }
+      .strip-c-row .rc-tail { display: none; }
+    }
+
+    @container feed (max-width: 520px) {
+      .a-hover-acts, .b-hover-acts, .c-hover-acts { display: none; }
+      .card-a { grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding: 11px 12px; }
+      .card-a .a-avatar { width: 26px; height: 26px; font-size: 12px; }
+    }
+
+    @media (max-width: 820px) {
+      .stage-nav { padding: 8px 10px; gap: 8px; }
+      .stage-left { width: 100%; max-width: 100%; gap: 6px; }
+      .seg-group { display: flex; flex-wrap: wrap; max-width: 100%; }
+      .seg-btn { padding: 0 7px; font-size: 11.5px; }
+      .stage { padding: 8px 8px 20px; align-items: stretch; }
+      .sidebar { display: none; }
+      .tb-d { padding: 6px 10px; gap: 6px; overflow: hidden; }
+      .tb-d-brand .status-pill { display: none; }
+      .tb-d-island { min-width: 0; overflow: hidden; }
+      .tb-d-island .search-box,
+      .tb-d-island .v-sep:first-of-type { display: none; }
+      .tb-d-dock, .win-ctrls, .drag-spacer { display: none; }
+      .mkt-wrap { display: none; }
+      .win-d { width: 100%; min-width: 0; height: calc(100dvh - 130px); min-height: 520px; }
+      .feed-list[data-scheme="a"],
+      .feed-list[data-scheme="c"],
+      .feed-list[data-scheme="legacy"] { padding: 4px 10px 24px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="stage-nav" aria-label="方案与模式切换">
+    <div class="stage-left">
+      <div class="stage-title">谛听 · 动态卡片重设计</div>
+      <div class="seg-group" role="group" aria-label="卡片方案">
+        <button class="seg-btn" data-scheme-set="a" aria-pressed="true">方案 A · 浮墨分栏</button>
+        <button class="seg-btn" data-scheme-set="b" aria-pressed="false">方案 B · 报刊流瀑</button>
+        <button class="seg-btn" data-scheme-set="c" aria-pressed="false">方案 C · 情报卡片</button>
+        <button class="seg-btn legacy-btn" data-scheme-set="legacy" aria-pressed="false">现版对照</button>
+      </div>
+    </div>
+    <div class="stage-controls">
+      <div class="seg-group" role="group" aria-label="视图密度">
+        <button class="seg-btn" data-density-set="standard" aria-pressed="true">标准</button>
+        <button class="seg-btn" data-density-set="compact" aria-pressed="false">紧凑</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="展开层级">
+        <button class="seg-btn" data-expand-set="summary" aria-pressed="true">摘要</button>
+        <button class="seg-btn" data-expand-set="full" aria-pressed="false">全文</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="主题">
+        <button class="seg-btn" data-theme-set="light" aria-pressed="true">浅色</button>
+        <button class="seg-btn" data-theme-set="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="stage">
+    <div class="win-d" id="appWindow">
+      <header class="tb-d">
+        <div class="tb-d-brand">
+          <span class="brand-word">谛听</span>
+          <span class="status-pill"><span class="status-dot"></span><span>监控中</span></span>
+        </div>
+
+        <div class="tb-d-island">
+          <div class="nav-seg" role="tablist">
+            <button type="button" role="tab" aria-selected="true">动态</button>
+            <button type="button" role="tab" aria-selected="false">日报</button>
+            <button type="button" role="tab" aria-selected="false">我的</button>
+          </div>
+          <span class="v-sep"></span>
+          <label class="search-box">
+            <span class="s-ic" id="icSearch"></span>
+            <input type="text" id="searchInput" placeholder="搜索动态…" aria-label="搜索动态">
+          </label>
+          <span class="v-sep"></span>
+          <div class="flt-d5" id="kindFilter" role="group" aria-label="动态类型筛选"></div>
+        </div>
+
+        <div class="drag-spacer"></div>
+
+        <div class="tb-d-dock" role="toolbar" aria-label="视图工具">
+          <button type="button" class="dock-pill" id="dockDense" aria-pressed="false" title="切换紧凑模式"></button>
+          <button type="button" class="dock-pill" id="dockExpand" aria-pressed="false" title="切换全文展开"></button>
+          <span class="v-sep"></span>
+          <button type="button" class="icon-btn" id="dockTheme" title="切换深浅主题"></button>
+        </div>
+
+        <div class="win-ctrls" aria-label="窗口控制">
+          <button type="button" class="win-ctrl" id="wcMin" aria-label="最小化"></button>
+          <button type="button" class="win-ctrl" id="wcMax" aria-label="最大化"></button>
+          <button type="button" class="win-ctrl close" id="wcClose" aria-label="关闭"></button>
+        </div>
+      </header>
+
+      <div class="mkt-wrap">
+        <div class="mkt-bar">
+          <div class="mkt-seg" style="color:var(--ink-3)">● 休市</div>
+          <div class="mkt-seg">
+            <span class="mkt-idx"><span class="nm">上证</span><span class="px">3557.74</span><span class="chg">-0.72%</span></span>
+            <span class="mkt-idx"><span class="nm">深成</span><span class="px">10310.05</span><span class="chg">-1.60%</span></span>
+            <span class="mkt-idx"><span class="nm">创业板</span><span class="px">2189.33</span><span class="chg">-2.18%</span></span>
+          </div>
+          <div class="mkt-seg">
+            <span class="nm" style="color:var(--ink-3)">两市</span>
+            <span style="font-family:var(--mono);font-weight:600">1.23万亿</span>
+            <span style="font-family:var(--mono);color:var(--ink-2)">+282亿</span>
+          </div>
+          <div class="mkt-seg tail">16:35:08</div>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <aside class="sidebar" id="sidebar" aria-label="关注对象"></aside>
+        <section class="feed-pane" id="feedPane" data-scheme="a" data-density="standard" data-expand="summary" aria-label="动态流">
+          <div class="feed-scroll" id="feedScroll"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog class="lightbox" id="lightbox" aria-label="图片预览">
+    <div class="lb-box">
+      <div class="lb-head">
+        <span id="lbTitle">图片预览</span>
+        <button type="button" class="icon-btn" id="lbClose" aria-label="关闭预览"></button>
+      </div>
+      <img class="lb-img" id="lbImg" alt="">
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const IC = {
+      search: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+      compact: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>`,
+      expand: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>`,
+      collapse: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>`,
+      sun: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+      moon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+      copy: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+      ext: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>`,
+      reply: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`,
+      img: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>`,
+      chevRight: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+      panelLeft: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>`,
+      winMin: `<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.15"><line x1="0" y1="5" x2="10" y2="5"/></svg>`,
+      winMax: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1"><rect x="1" y="1" width="8" height="8" rx="0.5"/></svg>`,
+      winClose: `<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><line x1="1" y1="1" x2="9" y2="9"/><line x1="9" y1="1" x2="1" y2="9"/></svg>`,
+    };
+
+    /* Self-contained crisp A-share chart SVGs so thumbnails & lightbox always render cleanly offline */
+    function makeChartSvg(title, trend, code, price, chg) {
+      const up = trend === "up";
+      const col = up ? "#d9383a" : "#1ba784";
+      const bars = up
+        ? [52,48,55,60,57,66,64,72,78,74,82,88,84,92]
+        : [86,82,78,81,73,69,71,62,58,61,51,46,49,42];
+      const candles = bars.map((v, i) => {
+        const x = 32 + i * 24;
+        const h = 14 + (i * 7 % 16);
+        const y = 148 - v;
+        const c = (i % 3 === 0 ? !up : up) ? "#d9383a" : "#1ba784";
+        return `<line x1="${x+6}" y1="${y-8}" x2="${x+6}" y2="${y+h+8}" stroke="${c}" stroke-width="1.5"/>
+                <rect x="${x}" y="${y}" width="12" height="${h}" rx="1.5" fill="${c}"/>
+                <rect x="${x+2}" y="${182 - (v * 0.34)}" width="8" height="${v * 0.34}" rx="1" fill="${c}" opacity="0.45"/>`;
+      }).join("");
+      const pts = bars.map((v, i) => `${38 + i * 24},${148 - v + 4}`).join(" ");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240">
+        <rect width="400" height="240" fill="#131722"/>
+        <g stroke="#242b3b" stroke-width="1">
+          <line x1="20" y1="48" x2="380" y2="48"/><line x1="20" y1="92" x2="380" y2="92"/>
+          <line x1="20" y1="136" x2="380" y2="136"/><line x1="20" y1="184" x2="380" y2="184"/>
+        </g>
+        <text x="20" y="28" fill="#e8ebf1" font-family="sans-serif" font-size="13" font-weight="600">${title} ${code}</text>
+        <text x="380" y="28" text-anchor="end" fill="${col}" font-family="monospace" font-size="13" font-weight="700">${price} (${chg})</text>
+        ${candles}
+        <polyline fill="none" stroke="#f0b429" stroke-width="1.8" points="${pts}"/>
+        <text x="20" y="218" fill="#768094" font-family="monospace" font-size="11">MA5  MA10  MA20   VOL</text>
+      </svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    const KINDS = [
+      { key: "发帖", short: "帖", fg: "var(--k-post-fg)", bg: "var(--k-post-bg)" },
+      { key: "评论", short: "评", fg: "var(--k-reply-fg)", bg: "var(--k-reply-bg)" },
+      { key: "转发", short: "转", fg: "var(--k-repost-fg)", bg: "var(--k-repost-bg)" },
+      { key: "追加", short: "追", fg: "var(--k-append-fg)", bg: "var(--k-append-bg)" },
+    ];
+    const KIND_MAP = Object.fromEntries(KINDS.map(k => [k.key, k]));
+
+    const USERS = [
+      { name: "穿越21世纪的极客", group: "趋势跟踪", color: "#1772b4" },
+      { name: "富贵经纶小阿贵", group: "短线情绪", color: "#c26a0a" },
+      { name: "女大炒股暴富", group: "短线情绪", color: "#d6336c" },
+      { name: "孤星涅神", group: "趋势跟踪", color: "#7c4dff" },
+      { name: "炒股能还贷吗", group: "实盘观察", color: "#0b875b" },
+    ];
+    const USER_COLOR = Object.fromEntries(USERS.map(u => [u.name, u.color]));
+
+    const MESSAGES = [
+      {
+        key: "m1", date: "2026-12-26", time: "16:33", isNew: true,
+        name: "女大炒股暴富", kind: "评论", bar: "北部湾港吧",
+        ctxLabel: "评论", ctxTitle: "昨晚和闺蜜，今晚谁来太古里偶遇",
+        body: "电池还能玩好几天，圣阳看五日线低吸更稳，蔚蓝先拿住别轻易下车。",
+        quoteUser: "悠然的令绮",
+        quoteText: "姐姐，圣阳还能入吗，还有蔚蓝今天冲高回落要不要减一点？",
+        images: [],
+      },
+      {
+        key: "m2", date: "2026-12-26", time: "16:19", isNew: true,
+        name: "穿越21世纪的极客", kind: "评论", bar: "ST国晟吧",
+        ctxLabel: "评论", ctxTitle: "12.26退现在看来，这篇帖子也是目前为止措辞最激烈的一篇",
+        body: "止损位放在35.5，到这里先出来，不要让亏损扩大。反弹位看39.8附近，越临近这里越要卖，千万不要死扛。\n目前依然处于中线下跌行情中。也许半年之后，你能在22块重新接回来。不要觉得不可能，真的去杠杆融资盘清下来，跌到这里很快的。22块附近是中线的周期反转位，这里有大批量的机构长线筹码密集成交构成支撑。若势不可为，则一破再破。",
+        quoteUser: "卿妈咪",
+        quoteText: "极哥好，周五尾盘补仓了 $信维通信(SZ300136)$，请问到多少能卖出补仓的？第一次给极哥留言，期盼极哥能回复！",
+        images: [],
+      },
+      {
+        key: "m3", date: "2026-12-26", time: "15:59", isNew: false,
+        name: "女大炒股暴富", kind: "发帖", bar: "北部湾港吧",
+        ctxLabel: "", ctxTitle: "",
+        body: "$北部湾港(SZ000582)$ $海欣食品(SZ002702)$ $蔚蓝锂芯(SZ002245)$ 今天盘面震荡收红，新能源与港口两条线轮动很健康，贴两张收盘形态备忘。",
+        quoteUser: "", quoteText: "",
+        images: [
+          { label: "蔚蓝锂芯 · 日K形态", src: makeChartSvg("蔚蓝锂芯", "up", "002245", "14.82", "+4.36%") },
+          { label: "北部湾港 · 量价突破", src: makeChartSvg("北部湾港", "up", "000582", "9.64", "+2.12%") },
+        ],
+      },
+      {
+        key: "m4", date: "2026-12-26", time: "14:10", isNew: false,
+        name: "穿越21世纪的极客", kind: "转发", bar: "ST国晟吧",
+        ctxLabel: "转发自 穿越21世纪的极客", ctxTitle: "远离塔山",
+        body: "12.26 退。现在看来，这篇帖子也是目前为止措辞最激烈的一篇帖。\n2026年4月7号，盘面观察到国晟出现恐怖的筹码漏斗效应，偏偏所有人为当日的涨停载歌载舞，当时股价31.55。从4月7号到15号，顶着许多骂名连发多帖提示风险，声嘶力竭度比155提示出清的 $致尚科技(SZ301486)$ 尤烈三分。\n半年后该股 ST 了，目前也在峰终退场名单中。再次提醒不要盲目抄底，没有底，赚钱不易，切莫以身饲虎。",
+        quoteUser: "", quoteText: "",
+        images: [
+          { label: "ST国晟 · 筹码分布", src: makeChartSvg("ST国晟", "down", "603778", "6.18", "-4.92%") },
+        ],
+      },
+      {
+        key: "m5", date: "2026-12-26", time: "13:42", isNew: false,
+        name: "富贵经纶小阿贵", kind: "评论", bar: "山东墨龙吧",
+        ctxLabel: "评论", ctxTitle: "谁给我的胆量3.9号14.5",
+        body: "断板就走再低吸",
+        quoteUser: "河边柳叶林",
+        quoteText: "阿贵哥好！您方便的时候看一下 $浙江东方(SH600120)$ 可好？昨天也涨停了，最近明显放量了。",
+        images: [],
+        unreadAfter: "13:40",
+      },
+      {
+        key: "m6", date: "2026-12-26", time: "13:38", isNew: false,
+        name: "炒股能还贷吗", kind: "评论", bar: "实盘组合吧",
+        ctxLabel: "评论", ctxTitle: "咱们也要多学习学习大佬的思路",
+        body: "是的，授渔不只授鱼",
+        quoteUser: "", quoteText: "",
+        images: [],
+      },
+      {
+        key: "m7", date: "2026-12-26", time: "11:24", isNew: false,
+        name: "穿越21世纪的极客", kind: "追加", bar: "",
+        ctxLabel: "", ctxTitle: "",
+        body: "永远不吃最后一口鱼肉。115离场是最体面的离场，我们见证过很多次 $致尚科技(SZ301486)$ 拉尾盘次日大跌的经历。在这个技术点位离场，落袋为安是最安心的。",
+        quoteUser: "", quoteText: "",
+        images: [],
+      },
+      {
+        key: "m8", date: "2026-12-26", time: "09:45", isNew: false,
+        name: "富贵经纶小阿贵", kind: "发帖", bar: "华映科技吧",
+        ctxLabel: "", ctxTitle: "",
+        body: "$华映科技(SZ000536)$ 实际昨天我也很想买入，但是利好消息到了主力提前出货了，因为主力提前一个月就知道结果了。\n解读一：封板就说明收到了7个亿现金，不做主业拿这7个亿完全可以投资一家高成长硬科技企业，后面估值空间完全打开。\n解读二：看似收到7亿，但原合同是30亿赔付款，是不是后面的不用赔了？所以主力会把利好当成利空兑现。\n建议拿这笔现金去跨界投资高成长新业务，把亏损部门清理出去，别再往旧窟窿里填钱。",
+        quoteUser: "", quoteText: "",
+        images: [],
+      },
+      {
+        key: "m9", date: "2026-12-25", time: "14:43", isNew: false,
+        name: "穿越21世纪的极客", kind: "转发", bar: "亨通光电吧",
+        ctxLabel: "转发自 穿越21世纪的极客", ctxTitle: "亨通光电：一些不能告诉你的",
+        body: "33.55触发了。10月底挂单，将近两个月第1次触达，这里视作第1买点。后面发帖主要发条件单已触达的标的。\n$亨通光电(SH600487)$ 100附近倒金字塔可以分批试仓，注意第一买点仓位控制低一些，震荡市核心是多点位布局，搏反弹均摊成本。",
+        quoteUser: "", quoteText: "",
+        images: [
+          { label: "亨通光电 · 条件单触发位", src: makeChartSvg("亨通光电", "up", "600487", "33.55", "+1.85%") },
+        ],
+      },
+      {
+        key: "m10", date: "2026-12-25", time: "10:15", isNew: false,
+        name: "孤星涅神", kind: "发帖", bar: "东方海洋吧",
+        ctxLabel: "", ctxTitle: "",
+        body: "$东方海洋(SZ002086)$ $九阳股份(SZ002242)$ 早盘缩量回踩均线，耐心等下午两点后的资金承接信号，切忌情绪化追高。",
+        quoteUser: "", quoteText: "",
+        images: [
+          { label: "东方海洋 · 分时承接", src: makeChartSvg("东方海洋", "down", "002086", "3.42", "-1.16%") },
+        ],
+      },
+    ];
+
+    const state = {
+      scheme: "a",          // a | b | c | legacy
+      density: "standard",  // standard | compact
+      expand: "summary",    // summary | full
+      theme: "light",       // light | dark
+      sidebarRail: false,
+      selectedUser: null,
+      kindOff: new Set(),
+      keyword: "",
+      toggledItems: new Set(),  // XOR override against global expand mode
+      collapsedDates: new Set(),
+    };
+
+    const SUMMARY_CHAR_LIMIT = 92;
+    const LEGACY_CHAR_LIMIT = 240;
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderRichText(text) {
+      let html = esc(text);
+      // Highlight $Stock(Code)$ in A-share red
+      html = html.replace(/\$([^$\n]+?)\(([^)\n]+?)\)\$/g, (_, name, code) =>
+        `<a class="stock-ref" href="#stock-${esc(code)}" data-stock="${esc(name)}">${esc(name)}</a>`
+      );
+      if (state.keyword.trim()) {
+        const kw = state.keyword.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`(${kw})(?![^<]*>)`, "gi");
+        html = html.replace(re, `<mark class="kw">$1</mark>`);
+      }
+      return html;
+    }
+
+    function renderInlineRichText(text) {
+      let html = esc(text.replace(/\n+/g, " "));
+      html = html.replace(/\$([^$\n]+?)\(([^)\n]+?)\)\$/g, (_, name) =>
+        `<span class="stock-ref">${esc(name)}</span>`
+      );
+      if (state.keyword.trim()) {
+        const kw = state.keyword.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`(${kw})(?![^<]*>)`, "gi");
+        html = html.replace(re, `<mark class="kw">$1</mark>`);
+      }
+      return html;
+    }
+
+    function plainText(text) {
+      return text.replace(/\$([^$\n]+?)\(([^)\n]+?)\)\$/g, "$1").replace(/\n+/g, " ");
+    }
+
+    function isItemExpanded(key) {
+      const globalFull = state.expand === "full";
+      return globalFull !== state.toggledItems.has(key);
+    }
+
+    function hasExpandableDetails(msg) {
+      return msg.body.length > SUMMARY_CHAR_LIMIT || msg.quoteText.length > 40 || msg.images.length > 0;
+    }
+
+    function filteredMessages() {
+      const kw = state.keyword.trim().toLowerCase();
+      return MESSAGES.filter(m => {
+        if (state.selectedUser && m.name !== state.selectedUser) return false;
+        if (state.kindOff.has(m.kind)) return false;
+        if (kw) {
+          const hay = `${m.name} ${m.bar} ${m.ctxTitle} ${m.body} ${m.quoteText}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 1700);
+    }
+
+    function openLightbox(src, title) {
+      const dlg = document.getElementById("lightbox");
+      document.getElementById("lbImg").src = src;
+      document.getElementById("lbImg").alt = title;
+      document.getElementById("lbTitle").textContent = title;
+      if (!dlg.open) dlg.showModal();
+    }
+
+    /* =====================================================================
+       RENDERERS FOR SCHEMES A / B / C / LEGACY
+       ===================================================================== */
+    function renderGallery(msg, expanded) {
+      if (!msg.images.length) return "";
+      if (expanded) {
+        return `<div class="thumb-gallery">
+          ${msg.images.map((im, i) => `
+            <button type="button" class="thumb-card" data-open-img="${msg.key}:${i}" title="查看大图：${esc(im.label)}">
+              <img src="${im.src}" alt="${esc(im.label)}">
+              <span class="thumb-cap">${esc(im.label)}</span>
+            </button>
+          `).join("")}
+        </div>`;
+      }
+      return `<div class="micro-thumbs">
+        ${msg.images.map((im, i) => `
+          <button type="button" class="micro-thumb" data-open-img="${msg.key}:${i}" title="${esc(im.label)}">
+            <img src="${im.src}" alt="${esc(im.label)}">
+          </button>
+        `).join("")}
+        <span class="micro-thumb-lbl">${msg.images.length} 张配图</span>
+      </div>`;
+    }
+
+    function renderSchemeA(msg) {
+      const k = KIND_MAP[msg.kind];
+      const uCol = USER_COLOR[msg.name] || "var(--accent)";
+      const expanded = isItemExpanded(msg.key);
+      const isLong = msg.body.length > SUMMARY_CHAR_LIMIT;
+
+      if (state.density === "compact") {
+        const qInline = msg.quoteText ? `↩ @${msg.quoteUser}: ${plainText(msg.quoteText)}` : "";
+        return `
+          <article class="row-compact-a ${msg.isNew ? "is-new" : ""} ${expanded ? "is-open" : ""}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+            <button type="button" class="rc-a-line" data-toggle-item="${msg.key}" aria-expanded="${expanded}">
+              <span class="rc-time">${msg.time}</span>
+              <span class="rc-author"><span class="rc-dot"></span><span>${esc(msg.name)}</span></span>
+              <span class="rc-kind">${k.short}</span>
+              <span class="rc-snippet">${expanded
+                ? (msg.ctxTitle ? `${esc(msg.ctxLabel)}《${esc(msg.ctxTitle)}》` : "")
+                : `${renderInlineRichText(msg.body)}${qInline ? `<span class="rc-q-inline">${esc(qInline)}</span>` : ""}`
+              }</span>
+              <span class="rc-tail">
+                ${msg.images.length ? `<span class="c-meta-hint">${IC.img}<span>${msg.images.length}</span></span>` : ""}
+                ${msg.bar ? `<span class="rc-bar">${esc(msg.bar)}</span>` : ""}
+              </span>
+              <span class="rc-chev">${IC.chevRight}</span>
+            </button>
+            ${expanded ? `
+              <div class="rc-a-detail">
+                <div class="d-body">${renderRichText(msg.body)}</div>
+                ${msg.quoteText ? `<div class="d-quote"><strong>@${esc(msg.quoteUser)}</strong>：${renderRichText(msg.quoteText)}</div>` : ""}
+                ${renderGallery(msg, true)}
+                <div class="d-foot">
+                  <button type="button" class="act-btn" data-copy="${msg.key}">${IC.copy}<span>复制</span></button>
+                  <button type="button" class="act-btn link-act" data-open-link="${msg.key}">${IC.ext}<span>原文</span></button>
+                  <button type="button" class="exp-toggle" data-toggle-item="${msg.key}" style="margin-left:auto">收起</button>
+                </div>
+              </div>
+            ` : ""}
+          </article>
+        `;
+      }
+
+      /* Standard Mode - Scheme A */
+      const initial = msg.name.charAt(0);
+      const canToggle = hasExpandableDetails(msg);
+      return `
+        <article class="card-a ${msg.isNew ? "is-new" : ""} ${expanded ? "is-full" : "is-summary"}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+          <div class="a-avatar" aria-hidden="true">${esc(initial)}</div>
+          <div class="a-main">
+            <header class="a-head">
+              <div class="a-who">
+                <span class="a-author">${esc(msg.name)}</span>
+                <span class="a-kind">${msg.kind}</span>
+                ${msg.bar ? `<span class="a-bar">${esc(msg.bar)}</span>` : ""}
+              </div>
+              <div class="a-right">
+                <span class="act-group a-hover-acts">
+                  <button type="button" class="act-btn" data-copy="${msg.key}" title="复制正文">${IC.copy}<span>复制</span></button>
+                  <button type="button" class="act-btn link-act" data-open-link="${msg.key}" title="查看原文">${IC.ext}<span>原文</span></button>
+                </span>
+                <time class="a-time">${msg.time}</time>
+              </div>
+            </header>
+
+            ${msg.ctxTitle && expanded ? `<div class="a-ctx">${esc(msg.ctxLabel)} <strong>《${esc(msg.ctxTitle)}》</strong></div>` : ""}
+
+            <div class="a-body ${isLong && !expanded ? "clamped" : ""}">${renderRichText(msg.body)}</div>
+
+            ${msg.quoteText ? (expanded
+              ? `<div class="a-quote-full">
+                  <div class="q-head">回复 @${esc(msg.quoteUser)}</div>
+                  <div>${renderRichText(msg.quoteText)}</div>
+                </div>`
+              : `<button type="button" class="a-quote-mini" data-toggle-item="${msg.key}" title="展开完整引用">
+                  <span class="q-icon">${IC.reply}</span>
+                  <span class="q-user">@${esc(msg.quoteUser)}</span>
+                  <span class="q-text">${esc(plainText(msg.quoteText))}</span>
+                </button>`
+            ) : ""}
+
+            ${renderGallery(msg, expanded)}
+
+            ${canToggle ? `
+              <div class="a-foot">
+                <button type="button" class="exp-toggle" data-toggle-item="${msg.key}" aria-expanded="${expanded}">
+                  ${expanded ? "收起" : (isLong ? `展开全文（${msg.body.length} 字）` : "展开详情")}
+                </button>
+              </div>
+            ` : ""}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderSchemeB(msg) {
+      const k = KIND_MAP[msg.kind];
+      const uCol = USER_COLOR[msg.name] || "var(--accent)";
+      const expanded = isItemExpanded(msg.key);
+      const isLong = msg.body.length > SUMMARY_CHAR_LIMIT;
+
+      if (state.density === "compact" && !expanded) {
+        return `
+          <article class="item-b ${msg.isNew ? "is-new" : ""}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+            <div class="b-rail">
+              <time class="b-time">${msg.time}</time>
+              <span class="b-kind">${k.short}</span>
+            </div>
+            <div class="b-main">
+              <button type="button" class="b-wire-row" data-toggle-item="${msg.key}" aria-expanded="false">
+                <span class="b-wire-author">${esc(msg.name)}</span>
+                <span class="b-wire-text">${renderInlineRichText(msg.body)}</span>
+                ${msg.quoteText ? `<span class="b-wire-q">↩ @${esc(msg.quoteUser)}: ${esc(plainText(msg.quoteText))}</span>` : ""}
+                ${msg.images.length ? `<span class="c-meta-hint">${IC.img}<span>${msg.images.length}</span></span>` : ""}
+                ${msg.bar ? `<span class="rc-bar">${esc(msg.bar)}</span>` : ""}
+              </button>
+            </div>
+          </article>
+        `;
+      }
+
+      const canToggle = state.density === "compact" || hasExpandableDetails(msg);
+      return `
+        <article class="item-b ${msg.isNew ? "is-new" : ""} ${expanded ? "is-full" : "is-summary"}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+          <div class="b-rail">
+            <time class="b-time">${msg.time}</time>
+            <span class="b-kind">${state.density === "compact" ? k.short : msg.kind}</span>
+          </div>
+          <div class="b-main">
+            <header class="b-meta">
+              <div class="b-who">
+                <span class="b-dot"></span>
+                <span class="b-author">${esc(msg.name)}</span>
+                ${msg.bar ? `<span class="b-sep">·</span><span class="b-bar">${esc(msg.bar)}</span>` : ""}
+                ${msg.ctxTitle && expanded ? `<span class="b-sep">·</span><span class="b-ctx-inline">${esc(msg.ctxLabel)}《${esc(msg.ctxTitle)}》</span>` : ""}
+              </div>
+              <span class="act-group b-hover-acts">
+                <button type="button" class="act-btn" data-copy="${msg.key}">${IC.copy}<span>复制</span></button>
+                <button type="button" class="act-btn link-act" data-open-link="${msg.key}">${IC.ext}<span>原文</span></button>
+              </span>
+            </header>
+
+            <div class="b-body ${isLong && !expanded ? "clamped" : ""}">${renderRichText(msg.body)}</div>
+
+            ${msg.quoteText ? (expanded
+              ? `<div class="b-quote-full">
+                  <div class="q-who">回复 @${esc(msg.quoteUser)}</div>
+                  <div>${renderRichText(msg.quoteText)}</div>
+                </div>`
+              : `<button type="button" class="b-quote-mini" data-toggle-item="${msg.key}">
+                  <span>${IC.reply}</span>
+                  <span>@${esc(msg.quoteUser)}：</span>
+                  <span class="q-txt">${esc(plainText(msg.quoteText))}</span>
+                </button>`
+            ) : ""}
+
+            ${renderGallery(msg, expanded)}
+
+            ${canToggle ? `
+              <div>
+                <button type="button" class="exp-toggle" data-toggle-item="${msg.key}" aria-expanded="${expanded}">
+                  ${expanded ? "收起" : (isLong ? `展开全文（${msg.body.length} 字）` : "展开详情")}
+                </button>
+              </div>
+            ` : ""}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderSchemeC(msg) {
+      const k = KIND_MAP[msg.kind];
+      const uCol = USER_COLOR[msg.name] || "var(--accent)";
+      const expanded = isItemExpanded(msg.key);
+      const isLong = msg.body.length > SUMMARY_CHAR_LIMIT;
+
+      if (state.density === "compact") {
+        return `
+          <article class="strip-c ${msg.isNew ? "is-new" : ""} ${expanded ? "is-open" : ""}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+            <button type="button" class="strip-c-row" data-toggle-item="${msg.key}" aria-expanded="${expanded}">
+              <span class="strip-c-bar"></span>
+              <span class="rc-time">${msg.time}</span>
+              <span class="rc-author"><span>${esc(msg.name)}</span></span>
+              <span class="rc-kind">${k.short}</span>
+              <span class="rc-snippet">${expanded
+                ? (msg.ctxTitle ? `${esc(msg.ctxLabel)}《${esc(msg.ctxTitle)}》` : "")
+                : `${renderInlineRichText(msg.body)}${msg.quoteText ? `<span class="rc-q-inline">问：${esc(plainText(msg.quoteText))}</span>` : ""}`
+              }</span>
+              <span class="rc-tail">
+                ${msg.images.length ? `<span class="c-meta-hint">${IC.img}<span>${msg.images.length}</span></span>` : ""}
+                ${msg.bar ? `<span class="rc-bar">${esc(msg.bar)}</span>` : ""}
+              </span>
+              <span class="rc-chev" style="${expanded ? "transform:rotate(90deg);color:var(--accent)" : ""}">${IC.chevRight}</span>
+            </button>
+            ${expanded ? `
+              <div class="strip-c-detail">
+                ${msg.quoteText ? `<div style="font-size:12.5px;color:var(--ink-2)"><strong>问 · @${esc(msg.quoteUser)}</strong>：${renderRichText(msg.quoteText)}</div>` : ""}
+                <div style="font-size:13.5px;line-height:1.62;color:var(--ink);white-space:pre-line">${renderRichText(msg.body)}</div>
+                ${renderGallery(msg, true)}
+                <div style="display:flex;align-items:center;gap:8px;margin-top:2px">
+                  <button type="button" class="act-btn" data-copy="${msg.key}">${IC.copy}<span>复制</span></button>
+                  <button type="button" class="act-btn link-act" data-open-link="${msg.key}">${IC.ext}<span>原文</span></button>
+                  <button type="button" class="exp-toggle" data-toggle-item="${msg.key}" style="margin-left:auto">收起</button>
+                </div>
+              </div>
+            ` : ""}
+          </article>
+        `;
+      }
+
+      /* Standard Mode - Scheme C (Q&A Split Tray on Top!) */
+      const canToggle = hasExpandableDetails(msg);
+      return `
+        <article class="card-c ${msg.isNew ? "is-new" : ""} ${expanded ? "is-full" : "is-summary"}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+          ${msg.quoteText ? `
+            <div class="c-ask-tray">
+              <span class="c-ask-tag">提问</span>
+              <div class="c-ask-body">
+                <span class="c-ask-user">@${esc(msg.quoteUser)}</span>${expanded ? renderRichText(msg.quoteText) : esc(plainText(msg.quoteText))}
+              </div>
+            </div>
+          ` : ""}
+          <div class="c-core">
+            <header class="c-head">
+              <div class="c-who">
+                <span class="c-swatch"></span>
+                <span class="c-author">${esc(msg.name)}</span>
+                <span class="c-kind">${msg.kind}</span>
+                ${msg.bar ? `<span class="c-bar">${esc(msg.bar)}</span>` : ""}
+              </div>
+              <div class="c-right">
+                <span class="act-group c-hover-acts">
+                  <button type="button" class="act-btn" data-copy="${msg.key}">${IC.copy}<span>复制</span></button>
+                  <button type="button" class="act-btn link-act" data-open-link="${msg.key}">${IC.ext}<span>原文</span></button>
+                </span>
+                <time class="c-time">${msg.time}</time>
+              </div>
+            </header>
+
+            <div class="c-body-wrap">
+              <div class="c-body ${isLong && !expanded ? "clamped" : ""}">${renderRichText(msg.body)}</div>
+            </div>
+
+            ${renderGallery(msg, expanded)}
+
+            ${(canToggle || (msg.ctxTitle && expanded)) ? `
+              <div class="c-meta-foot">
+                ${canToggle ? `
+                  <button type="button" class="exp-toggle" data-toggle-item="${msg.key}" aria-expanded="${expanded}">
+                    ${expanded ? "收起" : (isLong ? `展开全文（${msg.body.length} 字）` : "展开详情")}
+                  </button>
+                ` : `<span></span>`}
+                ${msg.ctxTitle && expanded ? `<span class="c-ctx-foot">${esc(msg.ctxLabel)}《${esc(msg.ctxTitle)}》</span>` : ""}
+              </div>
+            ` : ""}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderLegacy(msg) {
+      const k = KIND_MAP[msg.kind];
+      const uCol = USER_COLOR[msg.name] || "var(--accent)";
+      const expanded = isItemExpanded(msg.key);
+      const isLong = msg.body.length > LEGACY_CHAR_LIMIT;
+      const bodyStr = (!expanded && isLong) ? (msg.body.slice(0, LEGACY_CHAR_LIMIT) + "…") : msg.body;
+
+      return `
+        <article class="card-legacy ${msg.isNew ? "is-new" : ""}" style="--u-color:${uCol};--kfg:${k.fg};--kbg:${k.bg}">
+          <div class="leg-bar"></div>
+          <div class="leg-body">
+            <div class="leg-hd">
+              <div class="leg-who">
+                <span class="leg-name">${esc(msg.name)}</span>
+                <span class="leg-pill" style="color:${k.fg};background:${k.bg}">${msg.kind}</span>
+                ${msg.bar ? `<span class="leg-pill" style="color:var(--ink-2);background:var(--hover)">${esc(msg.bar)}</span>` : ""}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3)">
+                <button type="button" class="act-btn" data-copy="${msg.key}">复制</button>
+                <button type="button" class="act-btn link-act" data-open-link="${msg.key}">原文 ↗</button>
+                <span style="font-family:var(--mono)">${msg.time}</span>
+              </div>
+            </div>
+            ${msg.ctxTitle ? `<div class="leg-ctx">${esc(msg.ctxLabel)} 《${esc(msg.ctxTitle)}》</div>` : ""}
+            <div class="leg-txt">${renderRichText(bodyStr)}</div>
+            ${isLong ? `<div><button type="button" class="exp-toggle" data-toggle-item="${msg.key}">${expanded ? "收起全文" : "展开全文"}</button></div>` : ""}
+            ${msg.quoteText ? `
+              <div class="leg-quote">
+                <div style="font-weight:500;margin-bottom:2px">回复 @${esc(msg.quoteUser)}</div>
+                <div>${renderRichText(msg.quoteText)}</div>
+              </div>
+            ` : ""}
+            ${msg.images.length ? `
+              <div class="leg-thumbs">
+                ${msg.images.map((im, i) => `<img src="${im.src}" alt="${esc(im.label)}" data-open-img="${msg.key}:${i}">`).join("")}
+              </div>
+            ` : ""}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderItem(msg) {
+      if (state.scheme === "a") return renderSchemeA(msg);
+      if (state.scheme === "b") return renderSchemeB(msg);
+      if (state.scheme === "c") return renderSchemeC(msg);
+      return renderLegacy(msg);
+    }
+
+    function renderSidebar() {
+      const sb = document.getElementById("sidebar");
+      sb.classList.toggle("rail", state.sidebarRail);
+      const counts = {};
+      for (const m of MESSAGES) counts[m.name] = (counts[m.name] || 0) + 1;
+      const groups = [...new Set(USERS.map(u => u.group))];
+
+      sb.innerHTML = `
+        <div class="side-scroll">
+          <button type="button" class="side-item" data-select-user="" aria-current="${state.selectedUser === null}">
+            ${state.sidebarRail
+              ? `<span class="side-avatar" style="background:var(--accent-soft);color:var(--accent)">全</span>`
+              : `<span class="u-left"><span class="side-name">全部动态</span></span><span class="side-cnt">${MESSAGES.length}</span>`
+            }
+          </button>
+          ${groups.map(g => {
+            const members = USERS.filter(u => u.group === g);
+            return `
+              <div class="side-group-hd">${state.sidebarRail ? g.slice(0, 2) : esc(g)}</div>
+              ${members.map(u => `
+                <button type="button" class="side-item" data-select-user="${esc(u.name)}" aria-current="${state.selectedUser === u.name}" title="${esc(u.name)}">
+                  ${state.sidebarRail
+                    ? `<span class="side-avatar" style="background:color-mix(in srgb,${u.color} 15%,transparent);color:${u.color}">${esc(u.name.charAt(0))}</span>`
+                    : `<span class="u-left"><span class="side-dot" style="background:${u.color}"></span><span class="side-name">${esc(u.name)}</span></span><span class="side-cnt">${counts[u.name] || 0}</span>`
+                  }
+                </button>
+              `).join("")}
+            `;
+          }).join("")}
+        </div>
+        <div class="side-foot">
+          <button type="button" class="icon-btn" id="toggleRailBtn" title="${state.sidebarRail ? "展开侧栏" : "收起侧栏"}">${IC.panelLeft}</button>
+        </div>
+      `;
+    }
+
+    function renderFeed() {
+      const pane = document.getElementById("feedPane");
+      pane.dataset.scheme = state.scheme;
+      pane.dataset.density = state.density;
+      pane.dataset.expand = state.expand;
+
+      const list = filteredMessages();
+      const byDate = new Map();
+      for (const m of list) {
+        if (!byDate.has(m.date)) byDate.set(m.date, []);
+        byDate.get(m.date).push(m);
+      }
+
+      const scroll = document.getElementById("feedScroll");
+      if (!list.length) {
+        scroll.innerHTML = `<div style="padding:56px 20px;text-align:center;color:var(--ink-3);font-size:13px">暂无匹配动态</div>`;
+        return;
+      }
+
+      let html = "";
+      for (const [date, items] of byDate) {
+        const collapsed = state.collapsedDates.has(date);
+        const isToday = date === "2026-12-26";
+        const label = isToday ? `今天 · ${date} 周六` : `昨天 · ${date} 周五`;
+        html += `
+          <button type="button" class="date-hdr ${isToday ? "today" : ""}" data-toggle-date="${date}" aria-expanded="${!collapsed}">
+            <span class="d-caret">${collapsed ? "▸" : "▾"}</span>
+            <span class="d-label">${label}</span>
+            <span class="d-cnt">${items.length} 条</span>
+            <span class="d-line"></span>
+          </button>
+        `;
+        if (!collapsed) {
+          html += `<div class="feed-list" data-scheme="${state.scheme}" data-density="${state.density}">`;
+          for (const m of items) {
+            html += renderItem(m);
+            if (m.unreadAfter && !state.selectedUser && !state.keyword && state.kindOff.size === 0) {
+              html += `
+                <div class="unread-div" role="separator">
+                  <span class="u-line"></span>
+                  <span class="u-pill">上次看到这里 · ${m.unreadAfter}</span>
+                  <span class="u-line"></span>
+                </div>
+              `;
+            }
+          }
+          html += `</div>`;
+        }
+      }
+      scroll.innerHTML = html;
+    }
+
+    function renderControls() {
+      document.documentElement.setAttribute("data-theme", state.theme);
+
+      document.querySelectorAll("[data-scheme-set]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.schemeSet === state.scheme));
+      });
+      document.querySelectorAll("[data-density-set]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.densitySet === state.density));
+      });
+      document.querySelectorAll("[data-expand-set]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.expandSet === state.expand));
+      });
+      document.querySelectorAll("[data-theme-set]").forEach(b => {
+        b.setAttribute("aria-pressed", String(b.dataset.themeSet === state.theme));
+      });
+
+      const flt = document.getElementById("kindFilter");
+      flt.classList.toggle("is-filtered", state.kindOff.size > 0);
+      flt.innerHTML = KINDS.map(k => {
+        const on = !state.kindOff.has(k.key);
+        return `<button type="button" data-toggle-kind="${k.key}" aria-pressed="${on}" title="${k.key}">${k.short}</button>`;
+      }).join("");
+
+      const dockDense = document.getElementById("dockDense");
+      dockDense.setAttribute("aria-pressed", String(state.density === "compact"));
+      dockDense.innerHTML = `${IC.compact}<span>紧凑</span>`;
+
+      const dockExpand = document.getElementById("dockExpand");
+      dockExpand.setAttribute("aria-pressed", String(state.expand === "full"));
+      dockExpand.innerHTML = `${state.expand === "full" ? IC.collapse : IC.expand}<span>${state.expand === "full" ? "全文" : "摘要"}</span>`;
+
+      document.getElementById("dockTheme").innerHTML = state.theme === "dark" ? IC.sun : IC.moon;
+    }
+
+    function renderAll() {
+      renderControls();
+      renderSidebar();
+      renderFeed();
+    }
+
+    /* Static icons init */
+    document.getElementById("icSearch").innerHTML = IC.search;
+    document.getElementById("wcMin").innerHTML = IC.winMin;
+    document.getElementById("wcMax").innerHTML = IC.winMax;
+    document.getElementById("wcClose").innerHTML = IC.winClose;
+    document.getElementById("lbClose").innerHTML = IC.winClose;
+
+    /* Global Events */
+    document.addEventListener("click", (e) => {
+      const sBtn = e.target.closest("[data-scheme-set]");
+      if (sBtn) {
+        state.scheme = sBtn.dataset.schemeSet;
+        state.toggledItems.clear();
+        renderAll();
+        return;
+      }
+      const dBtn = e.target.closest("[data-density-set]");
+      if (dBtn) {
+        state.density = dBtn.dataset.densitySet;
+        state.toggledItems.clear();
+        renderAll();
+        return;
+      }
+      const eBtn = e.target.closest("[data-expand-set]");
+      if (eBtn) {
+        state.expand = eBtn.dataset.expandSet;
+        state.toggledItems.clear();
+        renderAll();
+        return;
+      }
+      const tBtn = e.target.closest("[data-theme-set]");
+      if (tBtn) {
+        state.theme = tBtn.dataset.themeSet;
+        renderControls();
+        return;
+      }
+      if (e.target.closest("#dockDense")) {
+        state.density = state.density === "compact" ? "standard" : "compact";
+        state.toggledItems.clear();
+        renderAll();
+        return;
+      }
+      if (e.target.closest("#dockExpand")) {
+        state.expand = state.expand === "full" ? "summary" : "full";
+        state.toggledItems.clear();
+        renderAll();
+        return;
+      }
+      if (e.target.closest("#dockTheme")) {
+        state.theme = state.theme === "dark" ? "light" : "dark";
+        renderControls();
+        return;
+      }
+      if (e.target.closest("#toggleRailBtn")) {
+        state.sidebarRail = !state.sidebarRail;
+        renderSidebar();
+        return;
+      }
+      const uBtn = e.target.closest("[data-select-user]");
+      if (uBtn) {
+        state.selectedUser = uBtn.dataset.selectUser || null;
+        renderSidebar();
+        renderFeed();
+        return;
+      }
+      const kBtn = e.target.closest("[data-toggle-kind]");
+      if (kBtn) {
+        const k = kBtn.dataset.toggleKind;
+        if (state.kindOff.has(k)) state.kindOff.delete(k);
+        else state.kindOff.add(k);
+        renderControls();
+        renderFeed();
+        return;
+      }
+      const imgBtn = e.target.closest("[data-open-img]");
+      if (imgBtn) {
+        e.stopPropagation();
+        const [key, idx] = imgBtn.dataset.openImg.split(":");
+        const msg = MESSAGES.find(m => m.key === key);
+        const im = msg && msg.images[Number(idx)];
+        if (im) openLightbox(im.src, `${msg.name} · ${im.label}`);
+        return;
+      }
+      const copyBtn = e.target.closest("[data-copy]");
+      if (copyBtn) {
+        e.stopPropagation();
+        const msg = MESSAGES.find(m => m.key === copyBtn.dataset.copy);
+        if (msg) {
+          navigator.clipboard?.writeText(plainText(msg.body)).catch(() => {});
+          showToast("已复制正文");
+        }
+        return;
+      }
+      const linkBtn = e.target.closest("[data-open-link]");
+      if (linkBtn) {
+        e.stopPropagation();
+        showToast("已模拟打开原文链接");
+        return;
+      }
+      const stockLink = e.target.closest("a.stock-ref");
+      if (stockLink) {
+        e.preventDefault();
+        e.stopPropagation();
+        showToast(`查看行情 · ${stockLink.dataset.stock}`);
+        return;
+      }
+      const togDate = e.target.closest("[data-toggle-date]");
+      if (togDate) {
+        const d = togDate.dataset.toggleDate;
+        if (state.collapsedDates.has(d)) state.collapsedDates.delete(d);
+        else state.collapsedDates.add(d);
+        renderFeed();
+        return;
+      }
+      const togItem = e.target.closest("[data-toggle-item]");
+      if (togItem) {
+        const key = togItem.dataset.toggleItem;
+        if (state.toggledItems.has(key)) state.toggledItems.delete(key);
+        else state.toggledItems.add(key);
+        renderFeed();
+        return;
+      }
+      if (e.target.closest("#lbClose")) {
+        document.getElementById("lightbox").close();
+      }
+    });
+
+    document.getElementById("lightbox").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    });
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      state.keyword = e.target.value;
+      renderFeed();
+    });
+
+    /* URL Query Params for direct deep-linking & visual verification */
+    const params = new URLSearchParams(location.search);
+    if (["a", "b", "c", "legacy"].includes(params.get("scheme"))) state.scheme = params.get("scheme");
+    if (["standard", "compact"].includes(params.get("density"))) state.density = params.get("density");
+    if (["summary", "full"].includes(params.get("expand"))) state.expand = params.get("expand");
+    if (["light", "dark"].includes(params.get("theme"))) state.theme = params.get("theme");
+    if (params.get("open")) state.toggledItems.add(params.get("open"));
+
+    renderAll();
+  </script>
+</body>
+</html>
