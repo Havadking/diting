@@ -5,6 +5,9 @@
 //! 4. 语音播报：系统语音/豆包 3.0、API Key 与默认音色标签、内置 4 种预设 + 自定义音色库增删/试听、语速/音量
 //! 5. AI 日报：多 Profile 切换/增删、Thinking、测试连接、自定义日报提示词与恢复默认
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use diting_core::engine::sound::SOUNDS;
 use diting_core::engine::summary::{AiSettingsResp, THINKING_MODES};
 use diting_core::models::{
@@ -19,6 +22,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::theme::{parse_hex_color, DitingPalette};
+use crate::utils::content::user_initial;
 
 /// 旧版内置 4 种常用豆包 3.0 音色预设。
 pub const PRESET_DOUBAO_VOICES: &[(&str, &str)] = &[
@@ -76,6 +80,7 @@ pub enum SettingsAction {
     SetAddSource(UserSource),
     ProbeNewUser,
     AddUser,
+    RefreshAvatars,
     CycleUserColor(UserSource, String),
     CycleUserGroup(UserSource, String),
     CycleUserSound(UserSource, String),
@@ -146,6 +151,8 @@ pub struct SettingsProps<'a> {
     pub add_name_input: &'a Entity<InputState>,
     pub add_source: UserSource,
     pub probe_busy: bool,
+    pub avatars: &'a HashMap<String, PathBuf>,
+    pub avatar_refresh_busy: bool,
     pub new_group_input: &'a Entity<InputState>,
     pub proxy_input: &'a Entity<InputState>,
     pub ai_settings: Option<&'a AiSettingsResp>,
@@ -359,6 +366,7 @@ fn render_users_tab(
     let on_ths = on_action.clone();
     let on_probe = on_action.clone();
     let on_add = on_action.clone();
+    let on_refresh_avatars = on_action.clone();
 
     let add_bar = v_flex()
         .w_full()
@@ -438,6 +446,19 @@ fn render_users_tab(
                         .small()
                         .label("添加监控")
                         .on_click(move |_, w, cx| on_add(SettingsAction::AddUser, w, cx)),
+                )
+                .child(
+                    Button::new("btn-refresh-avatars")
+                        .secondary()
+                        .small()
+                        .label(if props.avatar_refresh_busy {
+                            "刷新中…"
+                        } else {
+                            "刷新头像"
+                        })
+                        .on_click(move |_, w, cx| {
+                            on_refresh_avatars(SettingsAction::RefreshAvatars, w, cx);
+                        }),
                 ),
         );
 
@@ -449,6 +470,7 @@ fn render_users_tab(
             .as_deref()
             .and_then(parse_hex_color)
             .unwrap_or(p.accent);
+        let avatar_path = props.avatars.get(&u.source.skey(&u.uid)).cloned();
         let src = u.source;
         let uid = u.uid.clone();
 
@@ -537,6 +559,38 @@ fn render_users_tab(
                                             );
                                         }),
                                 )
+                                .child(if let Some(path) = avatar_path {
+                                    div()
+                                        .w(px(24.0))
+                                        .h(px(24.0))
+                                        .rounded(px(6.0))
+                                        .overflow_hidden()
+                                        .flex_shrink_0()
+                                        .border_1()
+                                        .border_color(p.line)
+                                        .child(
+                                            img(path)
+                                                .size_full()
+                                                .rounded(px(5.0))
+                                                .object_fit(ObjectFit::Cover),
+                                        )
+                                        .into_any_element()
+                                } else {
+                                    div()
+                                        .w(px(24.0))
+                                        .h(px(24.0))
+                                        .rounded(px(6.0))
+                                        .flex_shrink_0()
+                                        .bg(dot.opacity(0.15))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(dot)
+                                        .child(user_initial(&u.name))
+                                        .into_any_element()
+                                })
                                 .child(
                                     div()
                                         .text_sm()

@@ -13,18 +13,23 @@ pub mod sound;
 pub mod summary;
 pub mod tts;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use chrono::Local;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Semaphore};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::{
     app_config, apply_desktop_settings_patch, apply_manage_config, list_groups, list_users,
     load_desktop_settings, load_raw_config, manage_config, save_desktop_settings, save_raw_config,
+};
+use crate::crawler::avatars::{
+    fetch_user_avatar, is_avatar_stale, remove_cached_avatar_by_skey, scan_cached_avatars,
+    AVATAR_REFRESH_TTL_SECS,
 };
 use crate::crawler::guba::probe_guba_user;
 use crate::crawler::images::{
@@ -33,11 +38,11 @@ use crate::crawler::images::{
 };
 use crate::crawler::market::MarketFeed;
 use crate::crawler::ths::resolve_ths_user;
-use crate::crawler::HttpClient;
+use crate::crawler::{random_delay_ms, HttpClient};
 use crate::db::Database;
 use crate::engine::mock::{
-    build_initial_mock_items, default_mock_config, ensure_mock_images, probe_mock_user,
-    run_mock_poll_loop, spawn_mock_market_loop,
+    build_initial_mock_items, default_mock_config, ensure_mock_avatars, ensure_mock_images,
+    probe_mock_user, run_mock_poll_loop, spawn_mock_market_loop,
 };
 use crate::engine::my_sync::{
     MyRepliesQueryReq, MyRepliesResp, MySyncManager, MySyncReq, MySyncResp, MySyncState,
@@ -71,6 +76,7 @@ pub enum EngineEvent {
     Cleared,
     DesktopChanged(DesktopSettings),
     MySync(MySyncState),
+    AvatarsUpdated(HashMap<String, PathBuf>),
     Toast {
         title: String,
         body: String,
@@ -112,6 +118,7 @@ pub(crate) struct EngineShared {
     raw_config: Arc<RwLock<RawConfigFile>>,
     desktop: RwLock<DesktopSettings>,
     market_latest: Arc<RwLock<Option<MarketPayload>>>,
+    avatars: RwLock<HashMap<String, PathBuf>>,
     _live_market: Option<MarketFeed>,
 
     items_state: Mutex<ItemsState>,
@@ -416,6 +423,13 @@ impl MonitorEngine {
         let bg_cancel = CancellationToken::new();
         let (tx, _) = broadcast::channel::<EngineEvent>(EVENT_CHANNEL_CAP);
 
+        let initial_avatars = if mock_mode {
+            let users_now = list_users(&raw_cfg);
+            ensure_mock_avatars(&paths.avatars_dir(), &users_now).unwrap_or_default()
+        } else {
+            scan_cached_avatars(&paths.avatars_dir())
+        };
+
         let initial_my_uid = if mock_mode {
             String::new()
         } else {
@@ -520,6 +534,7 @@ impl MonitorEngine {
             raw_config: raw_config_lock,
             desktop: RwLock::new(desktop),
             market_latest,
+            avatars: RwLock::new(initial_avatars),
             _live_market: live_market,
             items_state: Mutex::new(ItemsState {
                 items: initial_items,
@@ -539,7 +554,131 @@ impl MonitorEngine {
             }),
         });
 
-        Ok(Self { shared })
+        let engine = Self { shared };
+        if !mock_mode {
+            engine.spawn_refresh_avatars(false);
+        }
+        Ok(engine)
+    }
+
+    /// 返回当前已缓存的用户头像路径映射（键为来源 `skey`：股吧裸 `uid`、同花顺 `ths:<uid>`）。
+    pub fn cached_avatars(&self) -> HashMap<String, PathBuf> {
+        self.shared
+            .avatars
+            .read()
+            .expect("avatars 锁中毒")
+            .clone()
+    }
+
+    /// 异步触发一次后台头像抓取（`force = false` 仅补全缺失或超过 24 小时的头像；`force = true` 强制刷新全部用户）。
+    pub fn spawn_refresh_avatars(&self, force: bool) {
+        let engine = self.clone();
+        run_in_tokio(move || {
+            tokio::spawn(async move {
+                let _ = engine.refresh_avatars_async(force).await;
+            });
+        });
+    }
+
+    /// 执行用户头像抓取并返回 `(成功数, 本次计划抓取数)`；每完成一位用户即增量广播 `AvatarsUpdated`。
+    pub async fn refresh_avatars_async(&self, force: bool) -> (usize, usize) {
+        let users = self.shared.list_users_snapshot();
+        if users.is_empty() {
+            return (0, 0);
+        }
+        if self.shared.mock_mode {
+            let dir = self.shared.paths.avatars_dir();
+            if let Ok(map) = ensure_mock_avatars(&dir, &users) {
+                let total = map.len();
+                *self.shared.avatars.write().expect("avatars 锁中毒") = map.clone();
+                self.shared.broadcast(EngineEvent::AvatarsUpdated(map));
+                return (total, total);
+            }
+            return (0, users.len());
+        }
+
+        let current_map = self.cached_avatars();
+        let targets: Vec<(UserSource, String, String)> = users
+            .into_iter()
+            .filter_map(|u| {
+                let uid = u.uid.trim().to_string();
+                if uid.is_empty() || !uid.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let skey = u.source.skey(&uid);
+                let need = if force {
+                    true
+                } else {
+                    match current_map.get(&skey) {
+                        Some(p) if p.is_file() => is_avatar_stale(p, AVATAR_REFRESH_TTL_SECS),
+                        _ => true,
+                    }
+                };
+                need.then_some((u.source, uid, skey))
+            })
+            .collect();
+
+        let attempted = targets.len();
+        if attempted == 0 {
+            return (0, 0);
+        }
+
+        let sem = Arc::new(Semaphore::new(2));
+        let mut join_set = tokio::task::JoinSet::new();
+        let http = self.shared.http.clone();
+        let avatars_dir = self.shared.paths.avatars_dir();
+        let cancel = self.shared.bg_cancel.clone();
+
+        for (source, uid, skey) in targets {
+            let sem = Arc::clone(&sem);
+            let http = http.clone();
+            let dir = avatars_dir.clone();
+            let cancel = cancel.clone();
+            let shared = Arc::clone(&self.shared);
+
+            join_set.spawn(async move {
+                let permit_res = tokio::select! {
+                    _ = cancel.cancelled() => return false,
+                    p = sem.acquire_owned() => p,
+                };
+                let Ok(_permit) = permit_res else {
+                    return false;
+                };
+                if cancel.is_cancelled() {
+                    return false;
+                }
+
+                let ok = match fetch_user_avatar(&http, &dir, source, &uid).await {
+                    Ok(path) => {
+                        let snapshot = {
+                            let mut guard = shared.avatars.write().expect("avatars 锁中毒");
+                            guard.insert(skey, path);
+                            guard.clone()
+                        };
+                        shared.broadcast(EngineEvent::AvatarsUpdated(snapshot));
+                        true
+                    }
+                    Err(e) => {
+                        tracing::debug!(source = source.as_str(), uid = %uid, err = %e, "抓取用户头像失败");
+                        false
+                    }
+                };
+
+                tokio::select! {
+                    _ = cancel.cancelled() => {}
+                    _ = tokio::time::sleep(random_delay_ms(120, 260)) => {}
+                }
+                ok
+            });
+        }
+
+        let mut succeeded = 0usize;
+        while let Some(res) = join_set.join_next().await {
+            if matches!(res, Ok(true)) {
+                succeeded += 1;
+            }
+        }
+        (succeeded, attempted)
     }
 
     /// 订阅引擎广播事件流。
@@ -783,6 +922,20 @@ impl MonitorEngine {
                 let _ = store.save_if_dirty();
             }
             self.shared.seeded.lock().expect("seeded 锁中毒").remove(&skey);
+            if !self.shared.mock_mode {
+                remove_cached_avatar_by_skey(&self.shared.paths.avatars_dir(), &skey);
+            }
+            let updated_avatars = {
+                let mut guard = self.shared.avatars.write().expect("avatars 锁中毒");
+                guard.remove(&skey).map(|_| guard.clone())
+            };
+            if let Some(map) = updated_avatars {
+                self.shared.broadcast(EngineEvent::AvatarsUpdated(map));
+            }
+        }
+
+        if req.action == "add" {
+            self.spawn_refresh_avatars(false);
         }
 
         if let Err(e) = self
@@ -1050,6 +1203,16 @@ mod tests {
         let img = engine.fetch_protocol_image(MOCK_IMAGES[0]).await.unwrap();
         assert_eq!(img.content_type, "image/png");
         assert!(img.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let mock_avatars = engine.cached_avatars();
+        assert_eq!(mock_avatars.len(), snap.users.len());
+        for u in &snap.users {
+            let p = mock_avatars
+                .get(&u.source.skey(&u.uid))
+                .expect("每个模拟用户应有本地 PNG 头像");
+            assert!(p.is_file());
+            assert_eq!(p.extension().and_then(|e| e.to_str()), Some("png"));
+        }
 
         let bad_img = engine
             .fetch_protocol_image("https://evil.example.com/a.png")

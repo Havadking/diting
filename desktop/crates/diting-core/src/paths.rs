@@ -133,10 +133,11 @@ impl DataPaths {
         }
     }
 
-    /// 确保数据根目录及图片缓存目录存在。
+    /// 确保数据根目录、图片与头像缓存目录存在。
     pub fn ensure_dirs(&self) -> AppResult<()> {
         std::fs::create_dir_all(&self.root)?;
         std::fs::create_dir_all(self.images_dir())?;
+        std::fs::create_dir_all(self.avatars_dir())?;
         Ok(())
     }
 
@@ -158,6 +159,11 @@ impl DataPaths {
     /// 配图本地缓存目录（与 Python 版 100% 互通）。
     pub fn images_dir(&self) -> PathBuf {
         self.root.join("images")
+    }
+
+    /// 用户头像本地缓存目录。
+    pub fn avatars_dir(&self) -> PathBuf {
+        self.root.join("avatars")
     }
 
     /// 桌面端专属配置文件路径（独立于 config.json）。

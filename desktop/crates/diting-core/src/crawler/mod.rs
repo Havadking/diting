@@ -5,6 +5,7 @@
 //! - 导出归一化抓取条目 `RawItem` 及公共结果类型 `CrawlResult`
 //! - 提供与 Python 版 `monitor.py` 严格等价的 HTML 转纯文本、图片提取、链接解析、截断判定等纯函数
 
+pub mod avatars;
 pub mod guba;
 pub mod images;
 pub mod market;

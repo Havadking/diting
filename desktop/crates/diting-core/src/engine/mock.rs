@@ -17,6 +17,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use tokio_util::sync::CancellationToken;
 
+use crate::crawler::avatars::write_avatar_bytes;
 use crate::crawler::images::image_cache_path;
 use crate::crawler::market::{
     beijing_now, build_payload, kospi_open, phase_of, DayMinutes, KospiMinutes, QuotesSnapshot,
@@ -25,7 +26,7 @@ use crate::crawler::market::{
 use crate::engine::EngineShared;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    MessageEntry, ProbeUserResp, RawConfigFile, RawUserEntry, UserSource, WatchPriority,
+    MessageEntry, ProbeUserResp, RawConfigFile, RawUserEntry, UserConfig, UserSource, WatchPriority,
 };
 
 /// 5 张离线示例配图的白名单虚拟 URL（映射到本地临时目录里现场生成的真实 PNG）。
@@ -153,6 +154,81 @@ pub fn ensure_mock_images(images_dir: &Path) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+/// 为离线演示模式的监控用户生成本地 PNG 头像（零外联，按用户色绘制柔和几何徽标）。
+pub fn ensure_mock_avatars(
+    avatars_dir: &Path,
+    users: &[UserConfig],
+) -> AppResult<HashMap<String, std::path::PathBuf>> {
+    std::fs::create_dir_all(avatars_dir)?;
+    let mut map = HashMap::with_capacity(users.len());
+    for (idx, u) in users.iter().enumerate() {
+        let rgb = u
+            .color
+            .as_deref()
+            .and_then(parse_hex_rgb)
+            .unwrap_or_else(|| match idx % 5 {
+                0 => [23, 114, 180],
+                1 => [237, 81, 38],
+                2 => [27, 167, 132],
+                3 => [139, 38, 113],
+                _ => [249, 125, 28],
+            });
+        let png = generate_mock_avatar_png(rgb, idx as u64);
+        let path = write_avatar_bytes(avatars_dir, u.source, &u.uid, &png)?;
+        map.insert(u.source.skey(&u.uid), path);
+    }
+    Ok(map)
+}
+
+fn parse_hex_rgb(hex: &str) -> Option<[u8; 3]> {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+fn generate_mock_avatar_png(accent: [u8; 3], seed: u64) -> Vec<u8> {
+    let w = 96usize;
+    let h = 96usize;
+    let mut pixels = vec![[245u8, 245, 245]; w * h];
+    let light = [
+        ((accent[0] as u16 * 3 + 255 * 7) / 10) as u8,
+        ((accent[1] as u16 * 3 + 255 * 7) / 10) as u8,
+        ((accent[2] as u16 * 3 + 255 * 7) / 10) as u8,
+    ];
+    let mid = [
+        ((accent[0] as u16 * 7 + 255 * 3) / 10) as u8,
+        ((accent[1] as u16 * 7 + 255 * 3) / 10) as u8,
+        ((accent[2] as u16 * 7 + 255 * 3) / 10) as u8,
+    ];
+    let shift = ((seed % 3) as i32 - 1) * 6;
+
+    for y in 0..h {
+        for x in 0..w {
+            let t = (x + y) as f32 / (w + h) as f32;
+            let bg = [
+                (light[0] as f32 * (1.0 - t) + mid[0] as f32 * t) as u8,
+                (light[1] as f32 * (1.0 - t) + mid[1] as f32 * t) as u8,
+                (light[2] as f32 * (1.0 - t) + mid[2] as f32 * t) as u8,
+            ];
+            let dx_head = x as i32 - (48 + shift / 2);
+            let dy_head = y as i32 - 36;
+            let in_head = dx_head * dx_head + dy_head * dy_head <= 15 * 15;
+
+            let dx_body = x as i32 - (48 + shift / 2);
+            let dy_body = y as i32 - 86;
+            let in_body = dx_body * dx_body + dy_body * dy_body <= 32 * 32;
+
+            pixels[y * w + x] = if in_head || in_body { accent } else { bg };
+        }
+    }
+    encode_rgb_png(w as u32, h as u32, &pixels)
 }
 
 /// 生成初始离线历史数据集（包含 180 条历史 + 12 条精选近期样本，按 `(time, key)` 升序）。

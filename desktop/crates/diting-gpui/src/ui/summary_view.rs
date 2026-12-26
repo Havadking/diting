@@ -1,6 +1,7 @@
 //! AI 日报视图（方案二 · 盘后复盘看板：单行横向博主切换 + 核心结论卡 + 个股台账/板块脉络双栏分屏 + 原文切换）。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use diting_core::db::summaries::SummaryRecord;
 use diting_core::models::UserConfig;
@@ -52,6 +53,7 @@ pub struct SummaryViewProps<'a> {
     pub date: &'a str,
     pub selected_user: Option<&'a str>,
     pub users: &'a [UserConfig],
+    pub avatars: &'a HashMap<String, PathBuf>,
     pub done_users: &'a HashSet<String>,
     pub current_count: usize,
     pub summary: Option<&'a SummaryRecord>,
@@ -580,8 +582,34 @@ pub fn render_summary_view(
             .as_deref()
             .and_then(parse_hex_color)
             .unwrap_or(p.accent);
+        let avatar_path = props.avatars.get(&u.source.skey(&u.uid)).cloned();
         let uname = u.name.clone();
         let on_sel = on_action.clone();
+
+        let chip_mark: AnyElement = if let Some(path) = avatar_path {
+            div()
+                .w(px(18.0))
+                .h(px(18.0))
+                .rounded_full()
+                .overflow_hidden()
+                .flex_shrink_0()
+                .border_1()
+                .border_color(if active { p.accent } else { dot.opacity(0.5) })
+                .child(
+                    img(path)
+                        .size_full()
+                        .rounded_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .w(px(6.0))
+                .h(px(6.0))
+                .rounded_full()
+                .bg(dot)
+                .into_any_element()
+        };
 
         blogger_strip = blogger_strip.child(
             h_flex()
@@ -596,7 +624,7 @@ pub fn render_summary_view(
                 .border_color(if active { p.accent } else { transparent_black() })
                 .hover(|s| s.bg(p.hover))
                 .on_click(move |_, w, cx| on_sel(SummaryAction::SelectUser(uname.clone()), w, cx))
-                .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot))
+                .child(chip_mark)
                 .child(
                     div()
                         .text_size(sub_px)

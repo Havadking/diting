@@ -34,6 +34,7 @@ pub enum FeedRow {
     Item {
         entry: MessageEntry,
         user_color: Option<String>,
+        avatar_path: Option<PathBuf>,
         is_new: bool,
         is_focused: bool,
         expanded: bool,
@@ -229,6 +230,7 @@ pub fn render_feed_row(
         FeedRow::Item {
             entry,
             user_color,
+            avatar_path,
             is_new,
             is_focused,
             expanded,
@@ -237,6 +239,7 @@ pub fn render_feed_row(
                 render_compact_row_a(
                     entry,
                     user_color.as_deref(),
+                    avatar_path.as_ref(),
                     *is_new,
                     *is_focused,
                     *expanded,
@@ -253,6 +256,7 @@ pub fn render_feed_row(
                 render_standard_card_a(
                     entry,
                     user_color.as_deref(),
+                    avatar_path.as_ref(),
                     *is_new,
                     *is_focused,
                     *expanded,
@@ -374,6 +378,7 @@ fn render_image_strip(
 fn render_standard_card_a(
     entry: &MessageEntry,
     user_color: Option<&str>,
+    avatar_path: Option<&PathBuf>,
     is_new: bool,
     is_focused: bool,
     expanded: bool,
@@ -727,21 +732,42 @@ fn render_standard_card_a(
         );
     }
 
-    // 左锚点单字色徽
-    let avatar = div()
-        .w(avatar_sz)
-        .h(avatar_sz)
-        .mt(px(1.0))
-        .flex_shrink_0()
-        .rounded(px(8.0))
-        .bg(avatar_bg)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px((13.0 * u_scale).clamp(11.0, 18.0)))
-        .font_weight(FontWeight::BOLD)
-        .text_color(accent_color)
-        .child(user_initial(&entry.name));
+    // 左锚点头像（已抓取则展示真实圆角头像，未命中时平滑回退单字色徽）
+    let avatar: AnyElement = if let Some(path) = avatar_path {
+        div()
+            .w(avatar_sz)
+            .h(avatar_sz)
+            .mt(px(1.0))
+            .flex_shrink_0()
+            .rounded(px(8.0))
+            .overflow_hidden()
+            .bg(avatar_bg)
+            .border_1()
+            .border_color(accent_color.opacity(if p.is_dark { 0.42 } else { 0.28 }))
+            .child(
+                img(path.clone())
+                    .size_full()
+                    .rounded(px(7.0))
+                    .object_fit(ObjectFit::Cover),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .w(avatar_sz)
+            .h(avatar_sz)
+            .mt(px(1.0))
+            .flex_shrink_0()
+            .rounded(px(8.0))
+            .bg(avatar_bg)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px((13.0 * u_scale).clamp(11.0, 18.0)))
+            .font_weight(FontWeight::BOLD)
+            .text_color(accent_color)
+            .child(user_initial(&entry.name))
+            .into_any_element()
+    };
 
     let pad_y = px(13.0 * scale);
     let pad_x = px(16.0 * scale);
@@ -779,6 +805,7 @@ fn render_standard_card_a(
 fn render_compact_row_a(
     entry: &MessageEntry,
     user_color: Option<&str>,
+    avatar_path: Option<&PathBuf>,
     is_new: bool,
     is_focused: bool,
     expanded: bool,
@@ -807,9 +834,9 @@ fn render_compact_row_a(
     let all_imgs = merge_all_images(entry);
 
     let time_col_w = px((44.0 * u_scale).round());
-    let author_col_w = px((112.0 * u_scale).round());
+    let author_col_w = px((122.0 * u_scale).round());
     let kind_col_w = px((20.0 * u_scale).round());
-    let detail_indent_l = px((16.0 + 44.0 * u_scale + 9.0 + 112.0 * u_scale + 9.0 + 20.0 * u_scale + 9.0).round());
+    let detail_indent_l = px((16.0 + 44.0 * u_scale + 9.0 + 122.0 * u_scale + 9.0 + 20.0 * u_scale + 9.0).round());
 
     let row_bg = if is_focused {
         p.sel
@@ -897,22 +924,43 @@ fn render_compact_row_a(
                 .text_color(p.ink_3)
                 .child(format_time_hm(&entry.time).to_string()),
         )
-        // 2. 色点 + 作者名（定宽省略）
-        .child(
+        // 2. 头像/色点 + 作者名（定宽省略）
+        .child({
+            let compact_av_sz = px((17.0 * u_scale.clamp(0.9, 1.2)).round());
+            let author_mark: AnyElement = if let Some(path) = avatar_path {
+                div()
+                    .w(compact_av_sz)
+                    .h(compact_av_sz)
+                    .rounded_full()
+                    .overflow_hidden()
+                    .flex_shrink_0()
+                    .border_1()
+                    .border_color(accent_color.opacity(if p.is_dark { 0.50 } else { 0.35 }))
+                    .child(
+                        img(path.clone())
+                            .size_full()
+                            .rounded_full()
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .w(compact_av_sz)
+                    .h(compact_av_sz)
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(accent_color))
+                    .into_any_element()
+            };
             h_flex()
                 .w(author_col_w)
                 .flex_shrink_0()
                 .gap(px(6.0))
                 .items_center()
                 .overflow_x_hidden()
-                .child(
-                    div()
-                        .w(px(6.0))
-                        .h(px(6.0))
-                        .rounded_full()
-                        .flex_shrink_0()
-                        .bg(accent_color),
-                )
+                .child(author_mark)
                 .child(
                     div()
                         .flex_1()
@@ -924,8 +972,8 @@ fn render_compact_row_a(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.ink)
                         .child(entry.name.clone()),
-                ),
-        )
+                )
+        })
         // 3. 1 字柔和语义微印章
         .child(
             div()

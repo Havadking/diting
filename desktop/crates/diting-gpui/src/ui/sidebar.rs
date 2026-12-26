@@ -1,6 +1,7 @@
 //! 左侧边栏（全部动态、按分组折叠、未分组、用户计数与窄轨 `rail` 模式）。
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use diting_core::models::{GroupConfig, UserConfig};
 use diting_core::ui_prefs::FeedFilter;
@@ -31,6 +32,7 @@ pub struct SidebarProps<'a> {
     pub filter: &'a FeedFilter,
     pub group_fold: &'a HashSet<String>,
     pub user_counts: &'a HashMap<String, usize>,
+    pub avatars: &'a HashMap<String, PathBuf>,
     pub total_visible: usize,
     pub palette: &'a DitingPalette,
 }
@@ -267,6 +269,7 @@ pub fn render_sidebar(
                     .and_then(parse_hex_color)
                     .unwrap_or(p.accent);
                 let count = props.user_counts.get(&u.name).copied().unwrap_or(0);
+                let avatar_path = props.avatars.get(&u.source.skey(&u.uid)).cloned();
                 let uname = u.name.clone();
                 let on_u = on_action.clone();
 
@@ -294,21 +297,76 @@ pub fn render_sidebar(
                             on_u(SidebarAction::SelectUser(uname.clone()), w, cx);
                         })
                         .child(if props.rail {
-                            div()
-                                .w(px(28.0))
-                                .h(px(28.0))
-                                .mx_auto()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(dot_color.opacity(0.16))
-                                .text_color(dot_color)
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(user_initial(&u.name))
-                                .into_any_element()
+                            if let Some(path) = avatar_path {
+                                div()
+                                    .w(px(28.0))
+                                    .h(px(28.0))
+                                    .mx_auto()
+                                    .rounded_full()
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(if is_user_active {
+                                        p.accent
+                                    } else {
+                                        dot_color.opacity(0.55)
+                                    })
+                                    .child(
+                                        img(path)
+                                            .size_full()
+                                            .rounded_full()
+                                            .object_fit(ObjectFit::Cover),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .w(px(28.0))
+                                    .h(px(28.0))
+                                    .mx_auto()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(dot_color.opacity(0.16))
+                                    .text_color(dot_color)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(user_initial(&u.name))
+                                    .into_any_element()
+                            }
                         } else {
+                            let side_mark: AnyElement = if let Some(path) = avatar_path {
+                                div()
+                                    .w(px(20.0))
+                                    .h(px(20.0))
+                                    .rounded_full()
+                                    .overflow_hidden()
+                                    .flex_shrink_0()
+                                    .border_1()
+                                    .border_color(dot_color.opacity(0.55))
+                                    .child(
+                                        img(path)
+                                            .size_full()
+                                            .rounded_full()
+                                            .object_fit(ObjectFit::Cover),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .w(px(20.0))
+                                    .h(px(20.0))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .w(px(8.0))
+                                            .h(px(8.0))
+                                            .rounded_full()
+                                            .bg(dot_color),
+                                    )
+                                    .into_any_element()
+                            };
                             h_flex()
                                 .w_full()
                                 .items_center()
@@ -319,14 +377,7 @@ pub fn render_sidebar(
                                         .gap_2()
                                         .items_center()
                                         .overflow_x_hidden()
-                                        .child(
-                                            div()
-                                                .w(px(8.0))
-                                                .h(px(8.0))
-                                                .rounded_full()
-                                                .flex_shrink_0()
-                                                .bg(dot_color),
-                                        )
+                                        .child(side_mark)
                                         .child(
                                             div()
                                                 .text_sm()

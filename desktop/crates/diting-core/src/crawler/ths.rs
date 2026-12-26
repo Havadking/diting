@@ -296,6 +296,23 @@ pub async fn resolve_ths_user(client: &HttpClient, input: &str) -> AppResult<Pro
     Ok(ProbeUserResp { uid, name })
 }
 
+/// 查询同花顺用户的头像 URL（优先 `avatar`，回退 `pass_audit_avatar`）
+pub async fn fetch_ths_avatar_url(client: &HttpClient, uid: &str) -> AppResult<String> {
+    let uid = uid.trim();
+    if uid.is_empty() || !uid.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(AppError::InvalidInput("同花顺用户 ID 必须是纯数字".to_string()));
+    }
+    let user_url = format!("{THS_USER_API_PREFIX}uid={uid}");
+    let d = ths_request(client, &user_url, None).await?;
+    let avatar = json_str(d.get("avatar")).trim();
+    let fallback = json_str(d.get("pass_audit_avatar")).trim();
+    let picked = if !avatar.is_empty() { avatar } else { fallback };
+    if picked.is_empty() {
+        return Err(AppError::NotFound("同花顺用户未返回头像地址".to_string()));
+    }
+    Ok(picked.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

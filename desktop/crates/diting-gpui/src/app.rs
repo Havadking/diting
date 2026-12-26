@@ -257,6 +257,8 @@ pub struct DitingApp {
     settings_tab: SettingsTab,
     add_source: UserSource,
     probe_busy: bool,
+    avatars: HashMap<String, PathBuf>,
+    avatar_refresh_busy: bool,
     settings_hint: Option<String>,
     toast_banner: Option<String>,
 
@@ -446,6 +448,7 @@ impl DitingApp {
 
         let default_summary_user = snap.users.first().map(|u| u.name.clone());
         let initial_ai_settings = engine.get_ai_settings().ok();
+        let initial_avatars = engine.cached_avatars();
 
         // 初始条目按时间正序排列（最旧在上、最新在最下方）
         let mut initial_items = snap.items;
@@ -486,6 +489,8 @@ impl DitingApp {
             settings_tab: SettingsTab::Users,
             add_source: UserSource::Guba,
             probe_busy: false,
+            avatars: initial_avatars,
+            avatar_refresh_busy: false,
             settings_hint: None,
             toast_banner: None,
             search_input,
@@ -740,6 +745,11 @@ impl DitingApp {
                 if finished {
                     self.refresh_mine(cx);
                 }
+                cx.notify();
+            }
+            EngineEvent::AvatarsUpdated(map) => {
+                self.avatars = map;
+                self.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
                 cx.notify();
             }
         }
@@ -1078,11 +1088,14 @@ impl DitingApp {
             .map(RowAnchor::of);
 
         let mut user_color_map: HashMap<&str, Option<String>> = HashMap::new();
+        let mut user_avatar_map: HashMap<&str, Option<PathBuf>> = HashMap::new();
         let mut group_of_user: HashMap<&str, &str> = HashMap::new();
         let mut hidden_users: HashSet<&str> = HashSet::new();
 
         for u in &self.users {
             user_color_map.insert(u.name.as_str(), u.color.clone());
+            let av = self.avatars.get(&u.source.skey(&u.uid)).cloned();
+            user_avatar_map.insert(u.name.as_str(), av);
             if let Some(g) = &u.group {
                 group_of_user.insert(u.name.as_str(), g.as_str());
             }
@@ -1213,6 +1226,10 @@ impl DitingApp {
                     rows.push(FeedRow::Item {
                         entry: entry.clone(),
                         user_color: user_color_map
+                            .get(entry.name.as_str())
+                            .cloned()
+                            .flatten(),
+                        avatar_path: user_avatar_map
                             .get(entry.name.as_str())
                             .cloned()
                             .flatten(),
@@ -1881,6 +1898,37 @@ impl DitingApp {
                     Err(err) => self.settings_hint = Some(format!("添加失败：{err}")),
                 }
                 cx.notify();
+            }
+            SettingsAction::RefreshAvatars => {
+                if self.avatar_refresh_busy {
+                    return;
+                }
+                self.avatar_refresh_busy = true;
+                self.settings_hint = Some("正在抓取用户头像…".to_string());
+                cx.notify();
+                let engine = self.engine.clone();
+                cx.spawn(async move |this, cx| {
+                    let (ok, total) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            diting_core::runtime::tokio_handle()
+                                .block_on(engine.refresh_avatars_async(true))
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.avatar_refresh_busy = false;
+                        this.avatars = this.engine.cached_avatars();
+                        this.rebuild_rows_with(ScrollPolicy::PreserveAnchor);
+                        let msg = if total == 0 {
+                            "暂无可刷新的监控用户".to_string()
+                        } else {
+                            format!("头像刷新完成：成功 {ok} / {total}")
+                        };
+                        this.settings_hint = Some(msg.clone());
+                        this.show_banner(msg, cx);
+                    });
+                })
+                .detach();
             }
             SettingsAction::CycleUserColor(source, uid) => {
                 let cur_own = self
@@ -3150,6 +3198,7 @@ impl Render for DitingApp {
                 filter: &self.prefs.filter,
                 group_fold: &self.group_fold,
                 user_counts: &self.user_counts,
+                avatars: &self.avatars,
                 total_visible: self.total_visible,
                 palette: &palette,
             },
@@ -3463,6 +3512,7 @@ impl Render for DitingApp {
                                         date: &self.summary_date,
                                         selected_user: self.summary_user.as_deref(),
                                         users: &self.users,
+                                        avatars: &self.avatars,
                                         done_users: &self.summary_done_users,
                                         current_count: self.summary_current_count,
                                         summary: self.summary_record.as_ref(),
@@ -4025,6 +4075,8 @@ impl Render for DitingApp {
                     add_name_input: &self.add_name_input,
                     add_source: self.add_source,
                     probe_busy: self.probe_busy,
+                    avatars: &self.avatars,
+                    avatar_refresh_busy: self.avatar_refresh_busy,
                     new_group_input: &self.new_group_input,
                     proxy_input: &self.proxy_input,
                     ai_settings: self.ai_settings.as_ref(),
