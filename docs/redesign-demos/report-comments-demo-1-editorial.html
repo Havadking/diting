@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>方案一 · 投研书刊风 — 谛听 日报与评论</title>
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --surface: #ffffff;
+    --surface-subtle: #fafaf8;
+    --surface-hover: #f1f1ec;
+    --line: #e4e4de;
+    --line-strong: #cfcfc7;
+    --ink: #161922;
+    --ink-2: #4b5262;
+    --ink-3: #788090;
+    --accent: #1772b4;
+    --accent-soft: #e8f1f8;
+    --bull: #cc3133;
+    --bull-soft: #fdf0f0;
+    --bear: #148567;
+    --bear-soft: #eaf6f2;
+    --warn: #b57c0f;
+    --warn-soft: #fbf4e4;
+    --font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+    --radius: 8px;
+    --scrollbar-thumb: #c4c4bc;
+    --scrollbar-track: transparent;
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #121418;
+    --surface: #191c22;
+    --surface-subtle: #1e222a;
+    --surface-hover: #242933;
+    --line: #2a303b;
+    --line-strong: #3b4352;
+    --ink: #e8ebf0;
+    --ink-2: #aeb6c4;
+    --ink-3: #788296;
+    --accent: #5ba4e0;
+    --accent-soft: #1b2d40;
+    --bull: #f06062;
+    --bull-soft: rgba(240, 96, 98, 0.13);
+    --bear: #34c29a;
+    --bear-soft: rgba(52, 194, 154, 0.13);
+    --warn: #e0ad42;
+    --warn-soft: rgba(224, 173, 66, 0.14);
+    --scrollbar-thumb: #3c4352;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 14.5px/1.65 var(--font);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* 顶部主导航 */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    height: 54px; padding: 0 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 28px;
+  }
+  .brand {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: 0.14em;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .nav-tabs {
+    display: flex; align-items: center; gap: 4px; height: 100%;
+  }
+  .nav-tab {
+    position: relative;
+    height: 100%; padding: 0 14px;
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 14px; font-weight: 500; color: var(--ink-2);
+    transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nav-tab:hover { color: var(--ink); }
+  .nav-tab[aria-selected="true"] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .nav-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute; inset: auto 10px 0;
+    border-block-end: 2px solid var(--ink);
+  }
+  .nav-tab .count {
+    font-size: 12px; color: var(--ink-3); font-weight: 400;
+  }
+  .topbar-right {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .icon-btn {
+    height: 32px; padding: 0 10px;
+    border-radius: 6px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink-2);
+    font-size: 13px;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .icon-btn:hover { background: var(--surface-hover); border-color: var(--line-strong); color: var(--ink); }
+  .icon-btn.primary {
+    background: var(--ink); border-color: var(--ink); color: var(--surface);
+  }
+  .icon-btn.primary:hover { opacity: 0.9; }
+
+  /* 通用双栏工作区 */
+  .workspace {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: calc(100dvh - 54px);
+  }
+  .workspace[hidden] { display: none; }
+
+  /* 左侧边栏 */
+  .rail {
+    background: var(--surface-subtle);
+    border-right: 1px solid var(--line);
+    padding: 20px 14px 32px;
+    position: sticky; top: 54px;
+    height: calc(100dvh - 54px);
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+  .date-stepper {
+    display: grid; grid-template-columns: 30px 1fr 30px;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    height: 36px;
+  }
+  .date-stepper button {
+    height: 100%; display: grid; place-items: center;
+    color: var(--ink-2); font-size: 15px;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .date-stepper button:hover { background: var(--surface-hover); color: var(--ink); }
+  .date-stepper .date-val {
+    text-align: center; font-size: 13px; font-weight: 600; color: var(--ink);
+  }
+  .rail-subbar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 8px; padding: 0 2px;
+    font-size: 12.5px; color: var(--ink-3);
+  }
+  .rail-subbar button {
+    color: var(--accent); font-size: 12.5px;
+  }
+  .rail-subbar button:hover { text-decoration: underline; }
+
+  .rail-section-title {
+    font-size: 12.5px; font-weight: 600; color: var(--ink-3);
+    padding: 0 8px 6px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .roster {
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .roster-item {
+    width: 100%; text-align: left;
+    padding: 8px 10px; border-radius: 6px;
+    display: flex; align-items: center; gap: 10px;
+    color: var(--ink-2); font-size: 13.5px;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .roster-item:hover { background: var(--surface-hover); color: var(--ink); }
+  .roster-item[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink); font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--accent), 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+  .roster-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  }
+  .roster-name {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .roster-meta {
+    font-size: 12px; color: var(--ink-3); flex-shrink: 0;
+  }
+  .roster-item[aria-selected="true"] .roster-meta { color: var(--accent); }
+
+  /* 右侧阅读主区 */
+  .main-pane {
+    padding: 32px 44px 80px;
+    min-width: 0;
+  }
+
+  /* ===== 日报书刊视图 ===== */
+  .brief-sheet {
+    max-width: 860px;
+    margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 40px 48px 52px;
+  }
+  .brief-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 20px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brief-title {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 26px; font-weight: 700; line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+  .brief-meta {
+    margin-top: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    font-size: 13px; color: var(--ink-3);
+  }
+  .brief-actions {
+    display: flex; gap: 8px; flex-shrink: 0;
+  }
+
+  /* 观点总览 */
+  .stance-block {
+    margin: 28px 0 34px;
+    padding: 18px 22px;
+    background: var(--surface-subtle);
+    border-left: 3px solid var(--bull);
+    border-radius: 0 6px 6px 0;
+  }
+  .stance-head {
+    display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px;
+  }
+  .stance-label {
+    font-size: 16px; font-weight: 700; color: var(--bull);
+  }
+  .stance-sub {
+    font-size: 13px; color: var(--ink-3);
+  }
+  .stance-text {
+    margin: 0; font-size: 15px; line-height: 1.75; color: var(--ink);
+    max-width: 65ch;
+  }
+
+  /* 章节标题 */
+  .section-block { margin-top: 34px; }
+  .section-block h2 {
+    margin: 0 0 16px;
+    font-size: 16px; font-weight: 700; color: var(--ink);
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* 板块观点两列排布 */
+  .sector-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 32px;
+  }
+  .sector-item {
+    padding-bottom: 14px;
+    border-bottom: 1px dashed var(--line);
+  }
+  .sector-item:nth-last-child(-n+2) { border-bottom: 0; padding-bottom: 0; }
+  .sector-name {
+    font-size: 14.5px; font-weight: 600; color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .sector-desc {
+    margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-2);
+  }
+  .sector-note {
+    margin-top: 14px; font-size: 13.5px; color: var(--ink-3);
+  }
+
+  /* 个股操作台账表格 */
+  .table-wrapper {
+    overflow: auto;
+    max-inline-size: 100%;
+    container-type: inline-size;
+  }
+  .ledger-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+  }
+  .ledger-table thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--surface);
+    text-align: left;
+    font-size: 13px; font-weight: 600; color: var(--ink-3);
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap;
+  }
+  .ledger-table tbody th,
+  .ledger-table tbody td {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    text-align: left;
+  }
+  .ledger-table tbody tr:last-child th,
+  .ledger-table tbody tr:last-child td { border-bottom: 0; }
+  .ledger-table tbody tr:hover th,
+  .ledger-table tbody tr:hover td { background: var(--surface-subtle); }
+
+  .stock-cell { white-space: nowrap; font-weight: 600; color: var(--ink); }
+  .stock-code {
+    display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-3); margin-top: 2px;
+  }
+  .act-status {
+    display: inline-block;
+    padding: 2px 8px; border-radius: 4px;
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  .act-hold { background: var(--bull-soft); color: var(--bull); }
+  .act-add { background: var(--accent-soft); color: var(--accent); }
+  .act-watch { background: var(--surface-hover); color: var(--ink-2); }
+  .act-sub {
+    display: block; margin-top: 4px; font-size: 12.5px; color: var(--ink-3);
+  }
+  .cond-cell { color: var(--ink-2); white-space: nowrap; }
+  .evidence-list {
+    list-style: none; margin: 0; padding: 0;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .evidence-list li {
+    display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px;
+    font-size: 13.5px; line-height: 1.55; color: var(--ink-2);
+  }
+  .ev-time { color: var(--ink-3); font-size: 12.5px; padding-top: 1px; }
+
+  @container (width < 600px) {
+    .ledger-table, .ledger-table thead, .ledger-table tbody,
+    .ledger-table tr, .ledger-table th, .ledger-table td { display: block; }
+    .ledger-table thead { display: none; }
+    .ledger-table tbody tr {
+      padding: 12px 0; border-bottom: 1px solid var(--line);
+    }
+    .ledger-table tbody th, .ledger-table tbody td {
+      border-bottom: 0; padding: 4px 0;
+    }
+  }
+
+  /* ===== 我的评论书刊流 ===== */
+  .search-box {
+    width: 100%; height: 36px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface); color: var(--ink); font-size: 13.5px;
+    transition: border-color 140ms ease;
+  }
+  .search-box:focus { outline: none; border-color: var(--accent); }
+  .sync-meta {
+    font-size: 12.5px; color: var(--ink-3); line-height: 1.6;
+    padding: 0 4px;
+  }
+  .sync-actions {
+    display: flex; gap: 6px; margin-top: 8px;
+  }
+  .sync-actions .icon-btn { flex: 1; justify-content: center; height: 30px; font-size: 12.5px; }
+
+  .comments-wrap {
+    max-width: 780px; margin: 0 auto;
+  }
+  .comments-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding-bottom: 16px; border-bottom: 1px solid var(--line);
+    margin-bottom: 24px;
+  }
+  .comments-head h1 {
+    margin: 0; font-family: var(--serif); font-size: 22px; font-weight: 700;
+  }
+  .comments-head .summary { font-size: 13px; color: var(--ink-3); }
+
+  .day-group { margin-bottom: 32px; }
+  .day-header {
+    font-size: 13px; font-weight: 600; color: var(--ink-3);
+    padding-bottom: 10px; border-bottom: 1px solid var(--line);
+    margin-bottom: 4px;
+    display: flex; justify-content: space-between;
+  }
+
+  .comment-row {
+    padding: 20px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .comment-row:last-child { border-bottom: 0; }
+  .c-meta {
+    display: flex; align-items: baseline; gap: 10px;
+    margin-bottom: 8px; font-size: 13px;
+  }
+  .c-bar { font-weight: 600; color: var(--accent); flex-shrink: 0; }
+  .c-post {
+    color: var(--ink-3);
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 1;
+  }
+  .c-time { color: var(--ink-3); font-size: 12.5px; flex-shrink: 0; }
+
+  .c-body {
+    margin: 0; font-size: 15px; line-height: 1.7; color: var(--ink);
+    max-width: 65ch;
+  }
+
+  .c-quote {
+    margin-top: 10px;
+    padding: 8px 14px;
+    border-left: 2px solid var(--line-strong);
+    background: var(--surface);
+    font-size: 13.5px; line-height: 1.6; color: var(--ink-2);
+  }
+  .c-quote-who { font-weight: 600; color: var(--ink); margin-right: 6px; }
+
+  .c-ops {
+    margin-top: 10px;
+    display: flex; gap: 16px;
+    font-size: 12.5px; color: var(--ink-3);
+    opacity: 0.72;
+    transition: opacity 150ms ease;
+  }
+  .comment-row:hover .c-ops { opacity: 1; }
+  .c-ops button:hover, .c-ops a:hover { color: var(--accent); text-decoration: underline; }
+  .c-ops a { color: inherit; text-decoration: none; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--ink); color: var(--surface);
+    padding: 8px 16px; border-radius: 6px; font-size: 13px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 960px) {
+    .workspace { grid-template-columns: 1fr; }
+    .rail { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    .main-pane { padding: 20px 16px 60px; }
+    .brief-sheet { padding: 24px 20px 32px; }
+    .sector-grid { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">谛听</span>
+  <nav class="nav-tabs" role="tablist" aria-label="视图切换">
+    <button type="button" class="nav-tab" role="tab" id="tab-report" aria-selected="true" data-view="report">
+      AI 日报 <span class="count">63</span>
+    </button>
+    <button type="button" class="nav-tab" role="tab" id="tab-comments" aria-selected="false" data-view="comments">
+      我的评论 <span class="count">1221</span>
+    </button>
+  </nav>
+  <div class="topbar-right">
+    <button type="button" class="icon-btn" id="theme-toggle">深色</button>
+  </div>
+</header>
+
+<!-- ===== 视图 1：AI 日报 ===== -->
+<div class="workspace" id="view-report" role="tabpanel" aria-labelledby="tab-report">
+  <aside class="rail">
+    <div>
+      <div class="date-stepper">
+        <button type="button" id="prev-day" aria-label="前一天">‹</button>
+        <span class="date-val" id="date-label">2026-12-25 周五</span>
+        <button type="button" id="next-day" aria-label="后一天">›</button>
+      </div>
+      <div class="rail-subbar">
+        <span>有效动态 63 条</span>
+        <button type="button" id="today-btn">回到今天</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="rail-section-title">
+        <span>已关注博主</span>
+        <span>13 位</span>
+      </div>
+      <div class="roster" id="blogger-roster" role="tablist" aria-label="选择博主"></div>
+    </div>
+  </aside>
+
+  <main class="main-pane">
+    <article class="brief-sheet" id="report-article"></article>
+  </main>
+</div>
+
+<!-- ===== 视图 2：我的评论 ===== -->
+<div class="workspace" id="view-comments" role="tabpanel" aria-labelledby="tab-comments" hidden>
+  <aside class="rail">
+    <div>
+      <input type="search" class="search-box" id="comment-search" placeholder="搜索评论或股票吧">
+      <div class="sync-actions">
+        <button type="button" class="icon-btn primary" id="sync-latest">同步最新</button>
+        <button type="button" class="icon-btn" id="sync-all">全量同步</button>
+      </div>
+      <div class="sync-meta" style="margin-top:8px">
+        账号 3381017724238940<br>
+        上次同步 12-25 19:18
+      </div>
+    </div>
+
+    <div>
+      <div class="rail-section-title">
+        <span>回复对象</span>
+        <span id="target-total">1221</span>
+      </div>
+      <div class="roster" id="target-roster"></div>
+    </div>
+  </aside>
+
+  <main class="main-pane">
+    <div class="comments-wrap">
+      <div class="comments-head">
+        <h1 id="comments-title">全部评论</h1>
+        <span class="summary" id="comments-summary">共 1221 条</span>
+      </div>
+      <div id="comments-list"></div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const BLOGGERS = [
+  { id: 'nvda', name: '女大炒股暴富', color: '#1772b4', count: 61, done: true, stance: '偏多', stanceSub: '八个票七个红，唯一亏损皇台酒业',
+    summary: '主要看多电池链（蔚蓝锂芯、紫竹高科、维科技术），并围绕这一主线做T、持有海欣食品；同时在北部湾港加仓，新开仓皇台酒业，但当天被套。整体表述是“八个票七个红”，唯一亏损的是皇台。',
+    sectors: [
+      { name: '电池板块', desc: '受维科技术上板带动；博主已在周三买入电池，并表示“每天都是红彤彤的”（13:28）。粉丝问电池走弱时，答“T起来，未来一周都能玩”（10:18），并称“今天的圣诞礼物是电池给的”（11:39）。' },
+      { name: '稀土', desc: '表示没买稀土，并提醒“别追高”；但认为“稀土起来可以助攻电池”（11:06）。' },
+      { name: '白酒', desc: '观察到茅台、泸州老窖、汾酒都在冲，希望皇台酒业跟上（13:37）。' },
+      { name: '汽车', desc: '认为比亚迪带动汽车板块（13:02）。' }
+    ],
+    indexNote: '未提及对大盘指数的判断。',
+    stocks: [
+      { name: '海欣食品', code: '002702', action: '持有', actionSub: '可部分减仓止盈', type: 'hold', cond: '开板先跑',
+        ev: [['09:34', '“海欣食品终于终于”'], ['14:48', '“还没动，可以走一部分利润，目前海欣是板块最强。开板先跑”'], ['14:40', '“海欣和紫竹给我挣了四万多了”']] },
+      { name: '蔚蓝锂芯', code: '002245', action: '持有 + 做T', actionSub: '', type: 'hold', cond: '找日内低点做T',
+        ev: [['09:39', '问蔚蓝是否跑了，答“没有”'], ['10:18', '对“电池萎了”，答“T起来，未来一周都能玩”'], ['11:33', '“我在蔚蓝和紫竹做T”'], ['14:53', '“我在蔚蓝三天了”']] },
+      { name: '紫竹高科', code: '002058', action: '持有 + 做T', actionSub: '', type: 'hold', cond: '找日内低点做T',
+        ev: [['11:33', '“我在蔚蓝和紫竹做T”'], ['13:28', '“周三进的电池，每天都是红彤彤的”'], ['14:40', '与海欣合计浮盈四万多']] },
+      { name: '维科技术', code: '600152', action: '观察', actionSub: '板块风向标', type: 'watch', cond: '未提及',
+        ev: [['10:22', '“上板继续带动电池板块”']] },
+      { name: '北部湾港', code: '000582', action: '加仓', actionSub: '', type: 'add', cond: '下午盘中加仓',
+        ev: [['13:09', '“点火！”'], ['14:40', '问动了吗，答“加了一点”']] },
+      { name: '皇台酒业', code: '000995', action: '新开仓', actionSub: '当日被套', type: 'add', cond: '等待白酒回流',
+        ev: [['13:37', '观察茅台/泸州老窖/汾酒冲高，盼皇台跟上'], ['15:02', '“八个票七个红，唯一亏的是皇台”']] }
+    ]
+  },
+  { id: 'guxing', name: '孤星涅神', color: '#1ba784', count: 14, done: true, stance: '谨慎轮动', stanceSub: '高标分歧，低吸为主',
+    summary: '全天强调控仓与高低切，回避情绪一致加速票，重点盯防午后回流承接。',
+    sectors: [
+      { name: '消费电子', desc: '早盘分歧后承接尚可，关注前排换手板机会（10:15）。' },
+      { name: '算力硬件', desc: '尾盘有资金试探修复，但量能不足，暂以观察为主（14:32）。' }
+    ],
+    indexNote: '指数缩量震荡，重个股轻指数。',
+    stocks: [
+      { name: '国光电器', code: '002045', action: '观察', actionSub: '等二次分歧', type: 'watch', cond: '5日线附近',
+        ev: [['10:15', '“买一买二连续千手吃货，但位置偏高不追”']] }
+    ]
+  },
+  { id: 'huayan', name: '华严三昧', color: '#7c5cbf', count: 8, done: false },
+  { id: 'agui', name: '富贵经纶小阿贵', color: '#1ba784', count: 5, done: false },
+  { id: 'geek', name: '穿越21世纪的极客', color: '#c43e7b', count: 12, done: true, stance: '中性偏多', stanceSub: '年底老周期节点',
+    summary: '提示临近年底进入老周期变盘节点，尾盘择强试错，不恋战。',
+    sectors: [{ name: '通信设备', desc: '竞价弱转强较多，需辨别真假承接（09:28）。' }],
+    indexNote: '关注年末资金回流节奏。',
+    stocks: [{ name: '二六三', code: '002467', action: '观察', actionSub: '尾盘抢筹', type: 'watch', cond: '次日竞价承接', ev: [['15:10', '“老周期变盘节点越近，仓位要轻”']] }]
+  },
+  { id: 'jizhi', name: '极智非道', color: '#cc3133', count: 3, done: false },
+  { id: 'yueyue', name: '月月小仙女', color: '#d45a7a', count: 6, done: false },
+  { id: 'cat', name: '小猫摇可乐', color: '#c9881a', count: 4, done: false },
+  { id: 'wangli', name: '望立秋的雨', color: '#2b8a8a', count: 2, done: false },
+  { id: 'huandai', name: '炒股能还贷吗', color: '#3b66b0', count: 9, done: false },
+  { id: 'yeren', name: '全能的野人', color: '#8a4b2a', count: 2, done: false },
+  { id: 'daban', name: '新时代二十一世打板王', color: '#a8602c', count: 1, done: false },
+  { id: 'qiaomu', name: '乔木_6677', color: '#b53b3b', count: 0, done: false }
+];
+
+const TARGETS = [
+  { name: '全部回复对象', count: 1221 },
+  { name: '女大炒股暴富', count: 606 },
+  { name: '穿越21世纪的极客', count: 34 },
+  { name: '小猫摇可乐', count: 23 },
+  { name: '挖掘底部好股', count: 19 },
+  { name: '股海淘金6669', count: 15 },
+  { name: '林下免免', count: 14 },
+  { name: '五更日记', count: 14 },
+  { name: '望立秋的雨', count: 12 },
+  { name: '极智非道', count: 7 }
+];
+
+const COMMENTS = [
+  { day: '2026-12-25 周五', bar: '东信和平吧', post: '今天最大的败笔就是竞价最后一秒，5个点被抢到将近涨停开', time: '17:52:51', target: '穿越21世纪的极客',
+    text: '昨天也差不多零轴抢到五个点。现在竞价弱转强骗人的太多了' },
+  { day: '2026-12-25 周五', bar: '九阳股份吧', post: '昨天有人问我怎么看，贴一下我昨晚的回答。只能说越临近年底，老周期变盘的节点越近', time: '15:34:57', target: '穿越21世纪的极客',
+    text: '哥，请问二六三尾盘抢筹，可以参与一下吗？' },
+  { day: '2026-12-25 周五', bar: '北部湾港吧', post: '没理解为啥暴涨？', time: '15:13:59', target: '女大炒股暴富',
+    text: '图好看 放量上涨，缩量回调，然后放量突破60日均线' },
+  { day: '2026-12-25 周五', bar: '皇台酒业吧', post: 'XX天不怕地不怕唯独怕赛罗啊', time: '15:13:27', target: '女大炒股暴富',
+    text: '开实盘是不是有抗单的压力？还是发帖比较好，还能学习一下',
+    quoteWho: '女大炒股暴富', quoteText: '上半年开过，后面关了' },
+  { day: '2026-12-25 周五', bar: '皇台酒业吧', post: '要求不高，手1500就行，让我赚两个半点可以吗', time: '15:04:16', target: '女大炒股暴富',
+    text: '出去过节喝酒了 圣诞快乐姐' },
+  { day: '2026-12-25 周五', bar: '皇台酒业吧', post: '要求不高，手1500就行，让我赚两个半点可以吗', time: '14:54:34', target: '女大炒股暴富',
+    text: '我要把这个破酒拉黑 烦死我了 过节的心情都没了',
+    quoteWho: '女大炒股暴富', quoteText: '毒苹果，服了' },
+  { day: '2026-12-25 周五', bar: '国光电器吧', post: '几乎明牌的走势，买一买二买三持续千手吃货', time: '14:46:30', target: '女大炒股暴富',
+    text: '海欣走吗姐 食品开始跳水了' },
+  { day: '2026-12-25 周五', bar: '国光电器吧', post: '几乎明牌的走势，买一买二买三持续千手吃货', time: '14:38:35', target: '女大炒股暴富',
+    text: '牛 这种我也不敢买 看不懂' },
+  { day: '2026-12-25 周五', bar: '皇台酒业吧', post: '这个是卖红酒的吗', time: '14:35:24', target: '女大炒股暴富',
+    text: '牛女大牛 我没想到今天买的紫竹高科竟然能被套 气死了 金龙鱼 维科 紫竹 选了个最烂的',
+    quoteWho: '女大炒股暴富', quoteText: '@美味的姐 我今天七个票全红 [可怜]' },
+  { day: '2026-12-25 周五', bar: '紫竹高科吧', post: '电池电池好玩', time: '11:17:32', target: '女大炒股暴富',
+    text: '蔚蓝锂芯做了个反T 气死了' }
+];
+
+let activeBlogger = 'nvda';
+let activeTarget = '全部回复对象';
+let query = '';
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._tm);
+  showToast._tm = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function renderRoster() {
+  const el = document.getElementById('blogger-roster');
+  el.innerHTML = BLOGGERS.map(b => `
+    <button type="button" class="roster-item" role="tab" aria-selected="${b.id === activeBlogger}" data-id="${b.id}">
+      <span class="roster-dot" style="background:${b.color}"></span>
+      <span class="roster-name">${b.name}</span>
+      <span class="roster-meta">${b.done ? b.count + '条' : '未生成'}</span>
+    </button>
+  `).join('');
+  el.querySelectorAll('.roster-item').forEach(btn => {
+    btn.onclick = () => { activeBlogger = btn.dataset.id; renderRoster(); renderReport(); };
+  });
+}
+
+function renderReport() {
+  const b = BLOGGERS.find(x => x.id === activeBlogger) || BLOGGERS[0];
+  const art = document.getElementById('report-article');
+  if (!b.done) {
+    art.innerHTML = `
+      <div class="brief-header">
+        <div>
+          <h1 class="brief-title">${b.name} · 2026-12-25</h1>
+          <div class="brief-meta"><span>当日有效动态 ${b.count} 条</span></div>
+        </div>
+        <div class="brief-actions">
+          <button type="button" class="icon-btn primary" onclick="showToast('已触发日报生成')">生成日报</button>
+        </div>
+      </div>
+      <p style="margin:36px 0 0;color:var(--ink-3)">当日尚未生成整理。</p>
+    `;
+    return;
+  }
+  art.innerHTML = `
+    <div class="brief-header">
+      <div>
+        <h1 class="brief-title">${b.name} · 2026-12-25 动态整理</h1>
+        <div class="brief-meta">
+          <span>deepseek-flash</span>
+          <span>基于 ${b.count} 条动态</span>
+          <span>生成于 19:18:27</span>
+        </div>
+      </div>
+      <div class="brief-actions">
+        <button type="button" class="icon-btn" onclick="showToast('已复制 Markdown')">复制 Markdown</button>
+        <button type="button" class="icon-btn" onclick="showToast('正在重新生成')">重新生成</button>
+        <button type="button" class="icon-btn" onclick="showToast('打开 AI 设置')">AI 设置</button>
+      </div>
+    </div>
+
+    <section class="stance-block" aria-label="一句话总览">
+      <div class="stance-head">
+        <span class="stance-label">${b.stance}</span>
+        <span class="stance-sub">${b.stanceSub}</span>
+      </div>
+      <p class="stance-text">${b.summary}</p>
+    </section>
+
+    <section class="section-block">
+      <h2>大盘与板块观点</h2>
+      <div class="sector-grid">
+        ${b.sectors.map(s => `
+          <div class="sector-item">
+            <div class="sector-name">${s.name}</div>
+            <p class="sector-desc">${s.desc}</p>
+          </div>
+        `).join('')}
+      </div>
+      <div class="sector-note">${b.indexNote}</div>
+    </section>
+
+    <section class="section-block">
+      <h2>个股操作台账</h2>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="个股操作台账">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>股票</th>
+              <th>动作</th>
+              <th>价位或条件</th>
+              <th>依据与原话摘要</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${b.stocks.map(st => `
+              <tr>
+                <th class="stock-cell">${st.name}<span class="stock-code">${st.code}</span></th>
+                <td>
+                  <span class="act-status act-${st.type}">${st.action}</span>
+                  ${st.actionSub ? `<span class="act-sub">${st.actionSub}</span>` : ''}
+                </td>
+                <td class="cond-cell">${st.cond}</td>
+                <td>
+                  <ul class="evidence-list">
+                    ${st.ev.map(([tm, txt]) => `<li><span class="ev-time">${tm}</span><span>${txt}</span></li>`).join('')}
+                  </ul>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+}
+
+function renderTargets() {
+  const el = document.getElementById('target-roster');
+  el.innerHTML = TARGETS.map(t => `
+    <button type="button" class="roster-item" aria-selected="${t.name === activeTarget}" data-name="${t.name}">
+      <span class="roster-name">${t.name}</span>
+      <span class="roster-meta">${t.count}</span>
+    </button>
+  `).join('');
+  el.querySelectorAll('.roster-item').forEach(btn => {
+    btn.onclick = () => { activeTarget = btn.dataset.name; renderTargets(); renderComments(); };
+  });
+}
+
+function renderComments() {
+  const q = query.trim().toLowerCase();
+  const list = COMMENTS.filter(c => {
+    if (activeTarget !== '全部回复对象' && c.target !== activeTarget) return false;
+    if (!q) return true;
+    return (c.text + c.bar + c.post + (c.quoteText || '')).toLowerCase().includes(q);
+  });
+  document.getElementById('comments-title').textContent = activeTarget === '全部回复对象' ? '全部评论' : activeTarget;
+  document.getElementById('comments-summary').textContent = `命中 ${list.length} 条`;
+
+  const el = document.getElementById('comments-list');
+  if (!list.length) {
+    el.innerHTML = `<p style="color:var(--ink-3);padding:32px 0">没有匹配的评论。</p>`;
+    return;
+  }
+  el.innerHTML = `
+    <div class="day-group">
+      <div class="day-header"><span>2026-12-25 周五</span><span>${list.length} 条</span></div>
+      ${list.map(c => `
+        <article class="comment-row">
+          <div class="c-meta">
+            <span class="c-bar">${c.bar}</span>
+            <span class="c-post" title="${c.post}">《${c.post}》</span>
+            <time class="c-time">${c.time}</time>
+          </div>
+          <p class="c-body">${c.text}</p>
+          ${c.quoteText ? `
+            <div class="c-quote">
+              <span class="c-quote-who">回复 @${c.quoteWho}</span>${c.quoteText}
+            </div>
+          ` : ''}
+          <div class="c-ops">
+            <button type="button" onclick="showToast('已复制评论')">复制</button>
+            <a href="#orig" onclick="event.preventDefault();showToast('打开原帖')">原文 ↗</a>
+          </div>
+        </article>
+      `).join('')}
+    </div>
+  `;
+}
+
+// 顶栏视图切换
+document.querySelectorAll('.nav-tab').forEach(tab => {
+  tab.onclick = () => {
+    const view = tab.dataset.view;
+    document.querySelectorAll('.nav-tab').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
+    document.getElementById('view-report').hidden = view !== 'report';
+    document.getElementById('view-comments').hidden = view !== 'comments';
+  };
+});
+
+document.getElementById('comment-search').oninput = e => { query = e.target.value; renderComments(); };
+document.getElementById('sync-latest').onclick = () => showToast('已同步最新评论');
+document.getElementById('sync-all').onclick = () => showToast('已开始全量同步');
+document.getElementById('prev-day').onclick = () => showToast('切换至 2026-12-24');
+document.getElementById('next-day').onclick = () => showToast('已是最新交易日');
+document.getElementById('today-btn').onclick = () => showToast('已回到今天');
+
+document.getElementById('theme-toggle').onclick = e => {
+  const root = document.documentElement;
+  const dark = root.getAttribute('data-theme') === 'dark';
+  root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '深色' : '浅色';
+};
+
+renderRoster();
+renderReport();
+renderTargets();
+renderComments();
+</script>
+</body>
+</html>

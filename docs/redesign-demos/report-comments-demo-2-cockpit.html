@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>方案二 · 盘后复盘看板 — 谛听 日报与评论</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --card-2: #f8f9fb;
+    --line: #e3e6eb;
+    --line-strong: #cdd3dc;
+    --ink: #1b1f27;
+    --ink-2: #4a5160;
+    --ink-3: #848c9c;
+    --accent: #1772b4;
+    --accent-soft: #e6f0f9;
+    --red: #d9383a;
+    --red-soft: rgba(217, 56, 58, 0.09);
+    --green: #1ba784;
+    --green-soft: rgba(27, 167, 132, 0.1);
+    --warn: #c78b12;
+    --warn-soft: rgba(199, 139, 18, 0.12);
+    --font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", serif;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d;
+    --card: #1c2028;
+    --card-2: #222732;
+    --line: #2a2f3a;
+    --line-strong: #3c4454;
+    --ink: #e7eaf0;
+    --ink-2: #b2b9c7;
+    --ink-3: #768094;
+    --accent: #5aa3e0;
+    --accent-soft: #1d2f42;
+    --red: #f26161;
+    --red-soft: rgba(242, 97, 97, 0.14);
+    --green: #3fc39e;
+    --green-soft: rgba(63, 195, 158, 0.14);
+    --warn: #e0b04a;
+    --warn-soft: rgba(224, 176, 74, 0.16);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.6 var(--font);
+    font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+
+  /* 顶栏 */
+  .topbar {
+    height: 52px; padding: 0 20px; flex-shrink: 0;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 20px;
+  }
+  .brand { font-family: var(--serif); font-size: 20px; font-weight: 700; letter-spacing: 0.12em; }
+  .seg-nav {
+    display: inline-flex; padding: 3px; border-radius: 8px;
+    background: var(--bg); border: 1px solid var(--line);
+  }
+  .seg-nav button {
+    height: 28px; padding: 0 14px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; color: var(--ink-2);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .seg-nav button[aria-selected="true"] {
+    background: var(--card); color: var(--ink); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .btn {
+    height: 30px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink-2);
+    font-size: 13px; display: inline-flex; align-items: center; gap: 6px;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .btn:hover { background: var(--card-2); border-color: var(--line-strong); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.06); }
+
+  /* 次级工具条（横向滚动博主条，彻底告别两行乱堆） */
+  .subbar {
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 0 20px; height: 46px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .date-ctrl {
+    display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0;
+    border: 1px solid var(--line); border-radius: 7px; padding: 2px;
+  }
+  .date-ctrl button {
+    width: 26px; height: 26px; border-radius: 5px;
+    display: grid; place-items: center; color: var(--ink-2);
+  }
+  .date-ctrl button:hover { background: var(--bg); color: var(--ink); }
+  .date-ctrl span { padding: 0 8px; font-size: 13px; font-weight: 600; }
+
+  .blogger-strip {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; scrollbar-width: none;
+    height: 100%; padding-right: 40px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  }
+  .blogger-strip::-webkit-scrollbar { display: none; }
+  .b-tab {
+    position: relative; flex: none;
+    height: 100%; padding: 0 12px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13px; color: var(--ink-2); white-space: nowrap;
+    transition: color 140ms ease;
+  }
+  .b-tab:hover { color: var(--ink); }
+  .b-tab[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+  .b-tab[aria-selected="true"]::after {
+    content: ""; position: absolute; inset: auto 8px 0;
+    border-block-end: 2px solid var(--accent);
+  }
+  .b-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .b-cnt { font-size: 12px; color: var(--ink-3); }
+
+  /* ===== 视图1：日报分屏复盘台 ===== */
+  .view-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .view-wrap[hidden] { display: none; }
+
+  .report-board {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 18px 20px 48px;
+    max-width: 1440px; width: 100%; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  /* 顶部核心结论条 */
+  .thesis-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 22px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center;
+  }
+  .thesis-top {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px;
+  }
+  .thesis-top h1 { margin: 0; font-size: 19px; font-weight: 700; }
+  .thesis-stance {
+    font-size: 13px; font-weight: 700; color: var(--red);
+    padding: 1px 8px; border-radius: 4px; background: var(--red-soft);
+  }
+  .thesis-meta { font-size: 12.5px; color: var(--ink-3); }
+  .thesis-body { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.65; max-width: 72ch; }
+  .thesis-stats {
+    display: flex; gap: 20px; padding-left: 24px; border-left: 1px solid var(--line);
+  }
+  .stat-cell { text-align: right; }
+  .stat-num { display: block; font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--ink); }
+  .stat-num.red { color: var(--red); }
+  .stat-lbl { font-size: 12px; color: var(--ink-3); }
+
+  /* 主体两栏：左个股台账 + 右板块脉络 */
+  .board-split {
+    display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.85fr); gap: 16px;
+    align-items: start;
+  }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden;
+  }
+  .panel-head {
+    padding: 12px 18px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+
+  .filter-seg {
+    display: inline-flex; gap: 2px; background: var(--bg); padding: 2px; border-radius: 6px;
+  }
+  .filter-seg button {
+    height: 24px; padding: 0 9px; border-radius: 4px; font-size: 12.5px; color: var(--ink-2);
+  }
+  .filter-seg button[aria-pressed="true"] {
+    background: var(--card); color: var(--ink); font-weight: 600;
+  }
+
+  .table-wrap { overflow-x: auto; container-type: inline-size; }
+  .desk-table {
+    width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px;
+  }
+  .desk-table thead th {
+    background: var(--card-2); text-align: left;
+    font-size: 12.5px; font-weight: 600; color: var(--ink-3);
+    padding: 9px 14px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  .desk-table tbody th, .desk-table tbody td {
+    padding: 13px 14px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left;
+  }
+  .desk-table tbody tr:last-child th, .desk-table tbody tr:last-child td { border-bottom: 0; }
+  .desk-table tbody tr:hover th, .desk-table tbody tr:hover td { background: var(--card-2); }
+  .stk-name { font-weight: 600; white-space: nowrap; }
+  .stk-code { display: block; font-size: 12px; color: var(--ink-3); font-weight: 400; }
+  .act-tag {
+    display: inline-block; padding: 2px 7px; border-radius: 4px;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  }
+  .act-hold { background: var(--red-soft); color: var(--red); }
+  .act-add { background: var(--accent-soft); color: var(--accent); }
+  .act-watch { background: var(--bg); color: var(--ink-2); }
+  .ev-stack { display: flex; flex-direction: column; gap: 5px; }
+  .ev-line { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .ev-line time { color: var(--ink-3); font-size: 12px; }
+
+  /* 右侧板块观点流 */
+  .sector-list { padding: 6px 18px 16px; }
+  .sector-row {
+    padding: 12px 0; border-bottom: 1px solid var(--line);
+  }
+  .sector-row:last-child { border-bottom: 0; }
+  .sector-row-head {
+    display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px;
+  }
+  .sector-row h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .sector-row time { font-size: 12px; color: var(--ink-3); }
+  .sector-row p { margin: 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
+
+  /* ===== 视图2：我的评论 Master-Detail 分屏 ===== */
+  .comments-bar {
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 0 20px; height: 48px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .search-input {
+    width: 260px; height: 32px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg); color: var(--ink); font-size: 13px;
+  }
+  .search-input:focus { outline: none; border-color: var(--accent); background: var(--card); }
+  .select-ctrl {
+    height: 32px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px;
+  }
+  .bar-meta { margin-left: auto; font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 10px; }
+
+  .master-detail {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: minmax(340px, 460px) minmax(0, 1fr);
+  }
+  .comment-list-pane {
+    border-right: 1px solid var(--line);
+    background: var(--card);
+    overflow-y: auto;
+  }
+  .list-day {
+    position: sticky; top: 0; z-index: 2;
+    padding: 7px 16px; background: var(--card-2);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px; font-weight: 600; color: var(--ink-3);
+  }
+  .c-item {
+    width: 100%; text-align: left;
+    padding: 13px 16px; border-bottom: 1px solid var(--line);
+    display: block;
+    transition: background-color 120ms ease;
+  }
+  .c-item:hover { background: var(--card-2); }
+  .c-item[aria-selected="true"] {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .c-item-top {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    font-size: 12.5px; margin-bottom: 4px;
+  }
+  .c-item-bar { font-weight: 600; color: var(--accent); }
+  .c-item-time { color: var(--ink-3); font-size: 12px; }
+  .c-item-txt {
+    font-size: 13.5px; color: var(--ink); line-height: 1.5;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .c-item-sub {
+    margin-top: 5px; font-size: 12px; color: var(--ink-3);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* 右侧详情检视器 */
+  .detail-pane {
+    overflow-y: auto; padding: 28px 36px;
+    background: var(--bg);
+  }
+  .detail-sheet {
+    max-width: 720px; margin: 0 auto;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 28px 32px;
+  }
+  .detail-top {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--line);
+  }
+  .detail-bar { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .detail-post { margin: 4px 0 0; font-size: 16px; font-weight: 600; line-height: 1.45; }
+  .detail-thread { margin-top: 22px; display: flex; flex-direction: column; gap: 16px; }
+  .thread-quote {
+    padding: 12px 16px; border-radius: 8px; background: var(--card-2);
+    border-left: 3px solid var(--line-strong);
+  }
+  .thread-who { font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+  .thread-body { font-size: 14px; color: var(--ink-2); line-height: 1.65; }
+  .my-reply-box {
+    padding: 16px 18px; border-radius: 8px;
+    background: var(--accent-soft);
+  }
+  .my-reply-box .thread-who { color: var(--accent); display: flex; justify-content: space-between; }
+  .my-reply-box .thread-body { color: var(--ink); font-size: 15px; }
+  .detail-foot {
+    margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12.5px; color: var(--ink-3);
+  }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    background: var(--ink); color: var(--card); padding: 8px 16px; border-radius: 7px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 160ms ease;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 960px) {
+    .thesis-card { grid-template-columns: 1fr; }
+    .thesis-stats { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; justify-content: flex-start; }
+    .stat-cell { text-align: left; }
+    .board-split { grid-template-columns: 1fr; }
+    .master-detail { grid-template-columns: 1fr; }
+    .detail-pane { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">谛听</span>
+  <div class="seg-nav" role="tablist" aria-label="功能页">
+    <button type="button" role="tab" aria-selected="true" data-view="report">AI 日报</button>
+    <button type="button" role="tab" aria-selected="false" data-view="comments">我的评论</button>
+  </div>
+  <div class="topbar-right">
+    <button type="button" class="btn" id="theme-btn">深色模式</button>
+  </div>
+</header>
+
+<!-- ===== 视图 1：AI 日报 ===== -->
+<section class="view-wrap" id="view-report">
+  <div class="subbar">
+    <div class="date-ctrl">
+      <button type="button" onclick="toast('切换至 2026-12-24')" aria-label="前一天">‹</button>
+      <span>2026-12-25 周五</span>
+      <button type="button" onclick="toast('已是最新')" aria-label="后一天">›</button>
+    </div>
+    <div class="blogger-strip" id="blogger-strip" role="tablist" aria-label="博主切换"></div>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <button type="button" class="btn" onclick="toast('已复制 Markdown')">复制 MD</button>
+      <button type="button" class="btn" onclick="toast('已重新生成')">重新生成</button>
+      <button type="button" class="btn" onclick="toast('打开 AI 设置')">AI 设置</button>
+    </div>
+  </div>
+
+  <div class="report-board">
+    <div class="thesis-card">
+      <div>
+        <div class="thesis-top">
+          <h1 id="r-title">女大炒股暴富 · 2026-12-25</h1>
+          <span class="thesis-stance" id="r-stance">偏多</span>
+          <span class="thesis-meta" id="r-meta">deepseek-flash · 61 条动态 · 19:18 生成</span>
+        </div>
+        <p class="thesis-body" id="r-summary">主要看多电池链（蔚蓝锂芯、紫竹高科、维科技术），并围绕这一主线做T、持有海欣食品；同时在北部湾港加仓，新开仓皇台酒业，但当天被套。整体表述是“八个票七个红”，唯一亏损的是皇台。</p>
+      </div>
+      <div class="thesis-stats">
+        <div class="stat-cell">
+          <span class="stat-num red">6</span>
+          <span class="stat-lbl">提及个股</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-num">4</span>
+          <span class="stat-lbl">关注板块</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-num">61</span>
+          <span class="stat-lbl">有效动态</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="board-split">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>个股操作台账</h2>
+          <div class="filter-seg" id="act-filter">
+            <button type="button" aria-pressed="true" data-f="all">全部</button>
+            <button type="button" aria-pressed="false" data-f="hold">持有 / 做T</button>
+            <button type="button" aria-pressed="false" data-f="add">加仓 / 开仓</button>
+            <button type="button" aria-pressed="false" data-f="watch">观察</button>
+          </div>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="个股操作台账">
+          <table class="desk-table">
+            <thead>
+              <tr>
+                <th>股票</th>
+                <th>动作</th>
+                <th>价位或条件</th>
+                <th>原话依据</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>大盘与板块脉络</h2>
+        </div>
+        <div class="sector-list" id="sector-list"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 视图 2：我的评论 ===== -->
+<section class="view-wrap" id="view-comments" hidden>
+  <div class="comments-bar">
+    <input type="search" class="search-input" id="c-search" placeholder="搜索评论、帖子或股票吧">
+    <select class="select-ctrl" id="c-target" aria-label="按回复对象筛选">
+      <option value="all">全部回复对象 (1221)</option>
+      <option value="女大炒股暴富">女大炒股暴富 (606)</option>
+      <option value="穿越21世纪的极客">穿越21世纪的极客 (34)</option>
+      <option value="小猫摇可乐">小猫摇可乐 (23)</option>
+    </select>
+    <select class="select-ctrl" id="c-bar" aria-label="按股吧筛选">
+      <option value="all">全部股吧</option>
+      <option value="皇台酒业吧">皇台酒业吧</option>
+      <option value="国光电器吧">国光电器吧</option>
+      <option value="东信和平吧">东信和平吧</option>
+      <option value="九阳股份吧">九阳股份吧</option>
+      <option value="北部湾港吧">北部湾港吧</option>
+      <option value="紫竹高科吧">紫竹高科吧</option>
+    </select>
+    <div class="bar-meta">
+      <span id="c-hit">命中 10 条</span>
+      <button type="button" class="btn primary" onclick="toast('已同步最新评论')">同步最新</button>
+      <button type="button" class="btn" onclick="toast('全量同步中')">全量同步</button>
+    </div>
+  </div>
+
+  <div class="master-detail">
+    <div class="comment-list-pane" id="c-list"></div>
+    <div class="detail-pane" id="c-detail"></div>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const BLOGGERS = [
+  { id: 'nvda', name: '女大炒股暴富', color: '#1772b4', count: 61 },
+  { id: 'guxing', name: '孤星涅神', color: '#1ba784', count: 14 },
+  { id: 'geek', name: '穿越21世纪的极客', color: '#c43e7b', count: 12 },
+  { id: 'huayan', name: '华严三昧', color: '#7c5cbf', count: 8 },
+  { id: 'agui', name: '富贵经纶小阿贵', color: '#1ba784', count: 5 },
+  { id: 'jizhi', name: '极智非道', color: '#d9383a', count: 3 },
+  { id: 'yueyue', name: '月月小仙女', color: '#d45a7a', count: 6 },
+  { id: 'cat', name: '小猫摇可乐', color: '#c78b12', count: 4 },
+  { id: 'wangli', name: '望立秋的雨', color: '#2b8a8a', count: 2 },
+  { id: 'huandai', name: '炒股能还贷吗', color: '#3b66b0', count: 9 }
+];
+
+const STOCKS = [
+  { name: '海欣食品', code: '002702', action: '持有 · 减仓止盈', type: 'hold', cond: '开板先跑',
+    ev: [['09:34', '“海欣食品终于终于”'], ['14:48', '“还没动，可以走一部分利润，目前海欣是板块最强。开板先跑”'], ['14:40', '“海欣和紫竹给我挣了四万多了”']] },
+  { name: '蔚蓝锂芯', code: '002245', action: '持有 + 做T', type: 'hold', cond: '找日内低点做T',
+    ev: [['09:39', '问蔚蓝是否跑了，答“没有”'], ['10:18', '对“电池萎了”，答“T起来，未来一周都能玩”'], ['11:33', '“我在蔚蓝和紫竹做T”'], ['14:53', '“我在蔚蓝三天了”']] },
+  { name: '紫竹高科', code: '002058', action: '持有 + 做T', type: 'hold', cond: '找日内低点做T',
+    ev: [['11:33', '“我在蔚蓝和紫竹做T”'], ['13:28', '“周三进的电池，每天都是红彤彤的”'], ['14:40', '与海欣合计浮盈四万多']] },
+  { name: '维科技术', code: '600152', action: '观察', type: 'watch', cond: '未提及',
+    ev: [['10:22', '“上板继续带动电池板块”']] },
+  { name: '北部湾港', code: '000582', action: '加仓', type: 'add', cond: '午后加仓',
+    ev: [['13:09', '“点火！”'], ['14:40', '问动了吗，答“加了一点”']] },
+  { name: '皇台酒业', code: '000995', action: '新开仓（被套）', type: 'add', cond: '等白酒回流',
+    ev: [['13:37', '观察茅台、泸州老窖、汾酒都在冲，希望皇台跟上']] }
+];
+
+const SECTORS = [
+  { name: '电池板块', time: '10:18 – 13:28', desc: '受维科技术上板带动；周三买入，“每天都是红彤彤的”。走弱时答“T起来，未来一周都能玩”。' },
+  { name: '稀土', time: '11:06', desc: '表示没买稀土并提醒“别追高”，但认为“稀土起来可以助攻电池”。' },
+  { name: '白酒', time: '13:37', desc: '观察到茅台、泸州老窖、汾酒都在冲，希望皇台酒业跟上。' },
+  { name: '汽车', time: '13:02', desc: '认为比亚迪带动汽车板块。' },
+  { name: '指数判断', time: '全天', desc: '未提及对指数的明确判断。' }
+];
+
+const COMMENTS = [
+  { id: 1, bar: '东信和平吧', post: '今天最大的败笔就是竞价最后一秒，5个点被抢到将近涨停开', time: '17:52:51', target: '穿越21世纪的极客',
+    text: '昨天也差不多零轴抢到五个点。现在竞价弱转强骗人的太多了' },
+  { id: 2, bar: '九阳股份吧', post: '昨天有人问我怎么看，贴一下我昨晚的回答。只能说越临近年底，老周期变盘的节点越近', time: '15:34:57', target: '穿越21世纪的极客',
+    text: '哥，请问二六三尾盘抢筹，可以参与一下吗？' },
+  { id: 3, bar: '北部湾港吧', post: '没理解为啥暴涨？', time: '15:13:59', target: '女大炒股暴富',
+    text: '图好看 放量上涨，缩量回调，然后放量突破60日均线' },
+  { id: 4, bar: '皇台酒业吧', post: 'XX天不怕地不怕唯独怕赛罗啊', time: '15:13:27', target: '女大炒股暴富',
+    text: '开实盘是不是有抗单的压力？还是发帖比较好，还能学习一下',
+    qWho: '女大炒股暴富', qText: '上半年开过，后面关了' },
+  { id: 5, bar: '皇台酒业吧', post: '要求不高，手1500就行，让我赚两个半点可以吗', time: '15:04:16', target: '女大炒股暴富',
+    text: '出去过节喝酒了 圣诞快乐姐' },
+  { id: 6, bar: '皇台酒业吧', post: '要求不高，手1500就行，让我赚两个半点可以吗', time: '14:54:34', target: '女大炒股暴富',
+    text: '我要把这个破酒拉黑 烦死我了 过节的心情都没了',
+    qWho: '女大炒股暴富', qText: '毒苹果，服了' },
+  { id: 7, bar: '国光电器吧', post: '几乎明牌的走势，买一买二买三持续千手吃货', time: '14:46:30', target: '女大炒股暴富',
+    text: '海欣走吗姐 食品开始跳水了' },
+  { id: 8, bar: '皇台酒业吧', post: '这个是卖红酒的吗', time: '14:35:24', target: '女大炒股暴富',
+    text: '牛女大牛 我没想到今天买的紫竹高科竟然能被套 气死了 金龙鱼 维科 紫竹 选了个最烂的',
+    qWho: '女大炒股暴富', qText: '@美味的姐 我今天七个票全红 [可怜]' },
+  { id: 9, bar: '紫竹高科吧', post: '电池电池好玩', time: '11:17:32', target: '女大炒股暴富',
+    text: '蔚蓝锂芯做了个反T 气死了' }
+];
+
+let curBlogger = 'nvda';
+let actFilter = 'all';
+let selectedCid = 4;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+function renderBloggers() {
+  const el = document.getElementById('blogger-strip');
+  el.innerHTML = BLOGGERS.map(b => `
+    <button type="button" class="b-tab" role="tab" aria-selected="${b.id === curBlogger}" data-id="${b.id}">
+      <span class="b-dot" style="background:${b.color}"></span>
+      <span>${b.name}</span>
+      <span class="b-cnt">${b.count}</span>
+    </button>
+  `).join('');
+  el.querySelectorAll('.b-tab').forEach(btn => {
+    btn.onclick = () => {
+      curBlogger = btn.dataset.id;
+      const b = BLOGGERS.find(x => x.id === curBlogger);
+      document.getElementById('r-title').textContent = `${b.name} · 2026-12-25`;
+      document.getElementById('r-meta').textContent = `deepseek-flash · ${b.count} 条动态 · 19:18 生成`;
+      renderBloggers();
+      btn.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    };
+  });
+}
+
+function renderLedger() {
+  const rows = STOCKS.filter(s => actFilter === 'all' || s.type === actFilter);
+  document.getElementById('ledger-body').innerHTML = rows.map(s => `
+    <tr>
+      <th class="stk-name">${s.name}<span class="stk-code">${s.code}</span></th>
+      <td><span class="act-tag act-${s.type}">${s.action}</span></td>
+      <td style="white-space:nowrap;color:var(--ink-2)">${s.cond}</td>
+      <td>
+        <div class="ev-stack">
+          ${s.ev.map(([tm, txt]) => `<div class="ev-line"><time>${tm}</time><span>${txt}</span></div>`).join('')}
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderSectors() {
+  document.getElementById('sector-list').innerHTML = SECTORS.map(s => `
+    <div class="sector-row">
+      <div class="sector-row-head"><h3>${s.name}</h3><time>${s.time}</time></div>
+      <p>${s.desc}</p>
+    </div>
+  `).join('');
+}
+
+function getFilteredComments() {
+  const q = document.getElementById('c-search').value.trim().toLowerCase();
+  const tgt = document.getElementById('c-target').value;
+  const bar = document.getElementById('c-bar').value;
+  return COMMENTS.filter(c => {
+    if (tgt !== 'all' && c.target !== tgt) return false;
+    if (bar !== 'all' && c.bar !== bar) return false;
+    if (q && !(c.text + c.bar + c.post + (c.qText || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderComments() {
+  const list = getFilteredComments();
+  document.getElementById('c-hit').textContent = `命中 ${list.length} 条`;
+  if (!list.some(c => c.id === selectedCid) && list.length) selectedCid = list[0].id;
+
+  const listEl = document.getElementById('c-list');
+  if (!list.length) {
+    listEl.innerHTML = `<div style="padding:32px 16px;color:var(--ink-3)">无匹配评论</div>`;
+    document.getElementById('c-detail').innerHTML = '';
+    return;
+  }
+  listEl.innerHTML = `
+    <div class="list-day">2026-12-25 周五 · ${list.length} 条</div>
+    ${list.map(c => `
+      <button type="button" class="c-item" aria-selected="${c.id === selectedCid}" data-id="${c.id}">
+        <div class="c-item-top">
+          <span class="c-item-bar">${c.bar}</span>
+          <time class="c-item-time">${c.time}</time>
+        </div>
+        <div class="c-item-txt">${c.text}</div>
+        <div class="c-item-sub">${c.qWho ? '回复 @' + c.qWho + ' · ' : ''}《${c.post}》</div>
+      </button>
+    `).join('')}
+  `;
+  listEl.querySelectorAll('.c-item').forEach(btn => {
+    btn.onclick = () => { selectedCid = Number(btn.dataset.id); renderComments(); };
+  });
+
+  const cur = list.find(c => c.id === selectedCid) || list[0];
+  document.getElementById('c-detail').innerHTML = `
+    <div class="detail-sheet">
+      <div class="detail-top">
+        <div>
+          <span class="detail-bar">${cur.bar}</span>
+          <h2 class="detail-post">《${cur.post}》</h2>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button type="button" class="btn" onclick="toast('已复制评论内容')">复制</button>
+          <button type="button" class="btn" onclick="toast('打开东财原帖')">原文 ↗</button>
+        </div>
+      </div>
+
+      <div class="detail-thread">
+        ${cur.qText ? `
+          <div class="thread-quote">
+            <div class="thread-who">@${cur.qWho}</div>
+            <div class="thread-body">${cur.qText}</div>
+          </div>
+        ` : ''}
+        <div class="my-reply-box">
+          <div class="thread-who"><span>我的评论</span><time>2026-12-25 ${cur.time}</time></div>
+          <div class="thread-body">${cur.text}</div>
+        </div>
+      </div>
+
+      <div class="detail-foot">
+        <span>回复对象：${cur.target}</span>
+        <span>账号 3381017724238940</span>
+      </div>
+    </div>
+  `;
+}
+
+document.querySelectorAll('.seg-nav button').forEach(btn => {
+  btn.onclick = () => {
+    const v = btn.dataset.view;
+    document.querySelectorAll('.seg-nav button').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+    document.getElementById('view-report').hidden = v !== 'report';
+    document.getElementById('view-comments').hidden = v !== 'comments';
+  };
+});
+
+document.querySelectorAll('#act-filter button').forEach(btn => {
+  btn.onclick = () => {
+    actFilter = btn.dataset.f;
+    document.querySelectorAll('#act-filter button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    renderLedger();
+  };
+});
+
+document.getElementById('c-search').oninput = renderComments;
+document.getElementById('c-target').onchange = renderComments;
+document.getElementById('c-bar').onchange = renderComments;
+
+document.getElementById('theme-btn').onclick = e => {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '深色模式' : '浅色模式';
+};
+
+renderBloggers();
+renderLedger();
+renderSectors();
+renderComments();
+</script>
+</body>
+</html>

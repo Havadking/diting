@@ -48,7 +48,9 @@ use crate::ui::settings_modal::{
     PRESET_DOUBAO_VOICES,
 };
 use crate::ui::sidebar::{render_sidebar, SidebarAction, SidebarProps, UNGROUPED_KEY};
-use crate::ui::summary_view::{render_summary_view, SummaryAction, SummaryViewProps};
+use crate::ui::summary_view::{
+    render_summary_view, LedgerFilter, SummaryAction, SummaryViewProps,
+};
 use crate::ui::title_bar::{render_title_bar, TopBarAction, TopBarProps};
 use crate::utils::content::{today_str, weekday_of};
 use crate::utils::stock::IncrementalStockDict;
@@ -237,17 +239,22 @@ pub struct DitingApp {
     summary_current_count: usize,
     summary_busy: bool,
     summary_error: Option<String>,
+    summary_ledger_filter: LedgerFilter,
+    summary_raw_mode: bool,
 
     // 二期：「我的评论」状态
     mine_uid_input: Entity<InputState>,
+    mine_uid_editing: bool,
     mine_search_input: Entity<InputState>,
     mine_items: Vec<MyReplyEntry>,
+    mine_selected_key: Option<String>,
     mine_total: u64,
     mine_matched: u64,
     mine_has_more: bool,
     mine_loading_more: bool,
     mine_targets: Vec<MyReplyTarget>,
     mine_selected_target: Option<String>,
+    mine_target_picker_open: bool,
     mine_meta: Option<MySyncMeta>,
     mine_sync: MySyncState,
 
@@ -446,15 +453,20 @@ impl DitingApp {
             summary_current_count: 0,
             summary_busy: false,
             summary_error: None,
+            summary_ledger_filter: LedgerFilter::All,
+            summary_raw_mode: false,
             mine_uid_input,
+            mine_uid_editing: false,
             mine_search_input,
             mine_items: Vec::new(),
+            mine_selected_key: None,
             mine_total: 0,
             mine_matched: 0,
             mine_has_more: false,
             mine_loading_more: false,
             mine_targets: Vec::new(),
             mine_selected_target: None,
+            mine_target_picker_open: false,
             mine_meta: None,
             mine_sync: MySyncState::default(),
             new_group_input,
@@ -2444,7 +2456,16 @@ impl DitingApp {
             }
             SummaryAction::SelectUser(name) => {
                 self.summary_user = Some(name);
+                self.summary_ledger_filter = LedgerFilter::All;
                 self.refresh_summary();
+                cx.notify();
+            }
+            SummaryAction::SetLedgerFilter(f) => {
+                self.summary_ledger_filter = f;
+                cx.notify();
+            }
+            SummaryAction::ToggleRawMode(raw) => {
+                self.summary_raw_mode = raw;
                 cx.notify();
             }
             SummaryAction::CopyMarkdown(text) => {
@@ -2567,6 +2588,7 @@ impl DitingApp {
                 match self.engine.sync_my_replies(req) {
                     Ok(resp) => {
                         self.mine_sync = resp.sync;
+                        self.mine_uid_editing = false;
                     }
                     Err(e) => self.show_banner(format!("启动同步失败：{e}"), cx),
                 }
@@ -2581,7 +2603,21 @@ impl DitingApp {
             }
             MineAction::SelectTarget(target) => {
                 self.mine_selected_target = target;
+                self.mine_target_picker_open = false;
+                self.mine_selected_key = None;
                 self.refresh_mine(cx);
+                cx.notify();
+            }
+            MineAction::SelectItem(key) => {
+                self.mine_selected_key = Some(key);
+                cx.notify();
+            }
+            MineAction::ToggleTargetPicker => {
+                self.mine_target_picker_open = !self.mine_target_picker_open;
+                cx.notify();
+            }
+            MineAction::ToggleUidEdit => {
+                self.mine_uid_editing = !self.mine_uid_editing;
                 cx.notify();
             }
             MineAction::LoadMore => {
@@ -3031,6 +3067,8 @@ impl Render for DitingApp {
                             summary: self.summary_record.as_ref(),
                             busy: self.summary_busy,
                             error: self.summary_error.as_deref(),
+                            ledger_filter: self.summary_ledger_filter,
+                            raw_mode: self.summary_raw_mode,
                             zoom_pct: self.prefs.ui_zoom,
                             palette: &palette,
                         },
@@ -3041,17 +3079,22 @@ impl Render for DitingApp {
                 }
                 AppView::Mine => {
                     let e_mine = entity.clone();
+                    let uid_text = self.mine_uid_input.read(cx).value().to_string();
                     render_mine_view(
                         MineViewProps {
                             uid_input: &self.mine_uid_input,
+                            uid_text: &uid_text,
+                            uid_editing: self.mine_uid_editing,
                             search_input: &self.mine_search_input,
                             items: &self.mine_items,
+                            selected_key: self.mine_selected_key.as_deref(),
                             total: self.mine_total,
                             matched: self.mine_matched,
                             has_more: self.mine_has_more,
                             loading_more: self.mine_loading_more,
                             targets: &self.mine_targets,
                             selected_target: self.mine_selected_target.as_deref(),
+                            target_picker_open: self.mine_target_picker_open,
                             meta: self.mine_meta.as_ref(),
                             sync_state: &self.mine_sync,
                             zoom_pct: self.prefs.ui_zoom,
